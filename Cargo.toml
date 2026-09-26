@@ -1,6 +1,13 @@
 [package]
 name = "obshepit"
 version = "0.1.0"
-edition = "2024"
+edition = "2021"
 
 [dependencies]
+uuid = { version = "1.26.1", features = ["v4", "serde"] }
+time = { version = "0.3.55", features = ["serde-well-known", "formatting", "parsing"] }
+dotenvy = "0.15"
+
+smol = "2"
+async-sqlite = { version = "0.6.0", features = ["array", "backup", "blob", "bundled", "cache", "time", "uuid", "vtab", "window"] }
+async-lock = "3.4.2"
