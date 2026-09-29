@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::models::recipe::Recipe;
 
 pub trait RecipesStorage {
-    fn add(&self, recipe: &Recipe) -> impl Future<Output = Result<(), Box<dyn std::error::Error>>>;
+    fn add(&self, recipe: Recipe) -> impl Future<Output = Result<(), Box<dyn std::error::Error>>>;
 
     fn get(
         &self,

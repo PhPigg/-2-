@@ -94,50 +94,6 @@ impl CookingsStorage for CookingsSqliteStorage {
         }))
     }
 
-    async fn get_all(&self) -> Result<Vec<Cooking>, Box<dyn std::error::Error>> {
-        const QUERY: &str = "
-            SELECT id, dish_id, portions, cooked_at, created_at, deleted_at
-            FROM cookings
-        ";
-
-        let rows = self
-            .connection
-            .conn(move |connection| {
-                let mut stmt = connection.prepare(QUERY)?;
-                let iter = stmt.query_map([], |row| {
-                    let id: Uuid = row.get(0)?;
-                    let dish_id: Uuid = row.get(1)?;
-                    let portions: i32 = row.get(2)?;
-                    let cooked_at: String = row.get(3)?;
-                    let created_at: String = row.get(4)?;
-                    let deleted_at: Option<String> = row.get(5)?;
-
-                    Ok((id, dish_id, portions, cooked_at, created_at, deleted_at))
-                })?;
-
-                let mut result = Vec::new();
-                for row in iter {
-                    result.push(row?);
-                }
-                Ok(result)
-            })
-            .await?;
-
-        let mut cookings = Vec::with_capacity(rows.len());
-        for (id, dish_id, portions, cooked_at, created_at, deleted_at) in rows {
-            cookings.push(Cooking {
-                id,
-                dish_id,
-                portions,
-                cooked_at: crate::utils::parse(&cooked_at)?,
-                created_at: crate::utils::parse(&created_at)?,
-                deleted_at: crate::utils::parse_opt(deleted_at)?,
-            });
-        }
-
-        Ok(cookings)
-    }
-
     async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
         const QUERY: &str = "DELETE FROM cookings WHERE id = ?1";
 

@@ -40,14 +40,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("Блюдо из БД: {:?}", dish_from_db.map(|d| d.name));
         println!("Продукт из БД: {:?}", product_from_db.map(|p| p.name));
 
-        let all_dishes = dishes_storage.get_all().await?;
-        let all_products = products_storage.get_all().await?;
-        println!(
-            "Всего блюд: {}, продуктов: {}",
-            all_dishes.len(),
-            all_products.len()
-        );
-
         Ok::<(), Box<dyn std::error::Error>>(())
     })?;
 
