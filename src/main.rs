@@ -1,7 +1,10 @@
+use ohkami::{Ohkami, Route};
+
 mod contracts;
 mod contracts_impl;
 mod models;
 mod utils;
+mod http;
 
 use contracts::dish_contract::DishesStorage;
 use contracts::product_contract::ProductsStorage;
@@ -10,7 +13,7 @@ use contracts_impl::product_sqlite_storage::ProductsSqliteStorage;
 use models::dish::Dish;
 use models::product::Product;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
     dotenvy::dotenv().ok();
 
     let database_url = std::env::var("DATABASE_URL")
@@ -18,30 +21,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .replace("sqlite://", "");
 
     smol::block_on(async {
-        let dishes_storage = DishesSqliteStorage::new(&database_url).await;
-        let products_storage = ProductsSqliteStorage::new(&database_url).await;
 
-        let dish = Dish::create_new(
-            "Борщ".to_string(),
-            "суп".to_string(),
-            300.0,
-            Some("borsch.jpg".to_string()),
-        );
-        let dish_id = dish.id;
-        dishes_storage.add(dish).await?;
+        Ohkami::new((
+            "/add-item".POST(http::add_item),
+            "/remove-item".DELETE(http::remove_item),
+            "/update-item".PUT(http::update_item),
+            "/get-item".GET(http::get_item),
+        ))
+        .howl("localhost:3000")
+        .await;
+    });
 
-        let product = Product::create_new("Свёкла".to_string(), 43.0, 150.0, 45.0);
-        let product_id = product.id;
-        products_storage.add(product).await?;
-
-        let dish_from_db = dishes_storage.get(dish_id).await?;
-        let product_from_db = products_storage.get(product_id).await?;
-
-        println!("Блюдо из БД: {:?}", dish_from_db.map(|d| d.name));
-        println!("Продукт из БД: {:?}", product_from_db.map(|p| p.name));
-
-        Ok::<(), Box<dyn std::error::Error>>(())
-    })?;
-
-    Ok(())
 }
