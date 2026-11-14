@@ -8,7 +8,7 @@ use crate::contracts::product_contract::ProductsStorage;
 use crate::models::product::Product;
 
 pub struct ProductsSqliteStorage {
-    connection: Pool,
+    connection: Client,
 }
 
 impl ProductsSqliteStorage {

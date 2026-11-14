@@ -8,7 +8,7 @@ use crate::contracts::dish_contract::DishesStorage;
 use crate::models::dish::Dish;
 
 pub struct DishesSqliteStorage {
-    connection: Pool,
+    connection: Client,
 }
 
 impl DishesSqliteStorage {
