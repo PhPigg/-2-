@@ -8,7 +8,7 @@ use crate::contracts::cooking_contract::CookingsStorage;
 use crate::models::cooking::Cooking;
 
 pub struct CookingsSqliteStorage {
-    connection: Client,
+    connection: Pool,
 }
 
 impl CookingsSqliteStorage {

@@ -713,6 +713,8 @@ dependencies = [
  "dotenvy",
  "ohkami",
  "rusqlite",
+ "serde",
+ "serde_json",
  "smol",
  "time",
  "uuid",
