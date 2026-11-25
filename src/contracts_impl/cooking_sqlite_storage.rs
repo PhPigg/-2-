@@ -1,11 +1,16 @@
 use std::path::PathBuf;
 
-use async_sqlite::rusqlite::{params_from_iter, types::Value};
+use async_sqlite::rusqlite::{
+    params_from_iter,
+    types::{ToSql, ToSqlOutput, Value, ValueRef},
+};
 use async_sqlite::{JournalMode, Pool, PoolBuilder};
 use uuid::Uuid;
 
 use crate::contracts::cooking_contract::CookingsStorage;
+use crate::contracts::specification::SqlSpecification;
 use crate::models::cooking::Cooking;
+use crate::models::value_objects::{EntityId, PositiveInt, RecordLifetime};
 
 pub struct CookingsSqliteStorage {
     connection: Pool,
@@ -23,6 +28,20 @@ impl CookingsSqliteStorage {
     }
 }
 
+fn to_sql_value<T: ToSql>(val: &T) -> Value {
+    match val.to_sql().expect("SQL conversion error") {
+        ToSqlOutput::Owned(v) => v,
+        ToSqlOutput::Borrowed(v) => match v {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(i) => Value::Integer(i),
+            ValueRef::Real(f) => Value::Real(f),
+            ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
+            ValueRef::Blob(b) => Value::Blob(b.to_vec()),
+        },
+        _ => Value::Null,
+    }
+}
+
 impl CookingsStorage for CookingsSqliteStorage {
     async fn add(&self, cooking: Cooking) -> Result<(), Box<dyn std::error::Error>> {
         const QUERY: &str = "
@@ -31,9 +50,9 @@ impl CookingsStorage for CookingsSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            cooking.id.value().into(),
-            cooking.dish_id.value().into(),
-            cooking.portions.value().into(),
+            to_sql_value(&cooking.id),
+            to_sql_value(&cooking.dish_id),
+            to_sql_value(&cooking.portions),
             crate::utils::fmt(cooking.cooked_at).into(),
             crate::utils::fmt(cooking.record_lifetime.created_at).into(),
             crate::utils::fmt_opt(cooking.record_lifetime.deleted_at).into(),
@@ -62,9 +81,9 @@ impl CookingsStorage for CookingsSqliteStorage {
             .connection
             .conn(move |connection| {
                 let result = connection.query_row(QUERY, params_from_iter(parameters), |row| {
-                    let id: Uuid = row.get(0)?;
-                    let dish_id: Uuid = row.get(1)?;
-                    let portions: i32 = row.get(2)?;
+                    let id: EntityId = row.get(0)?;
+                    let dish_id: EntityId = row.get(1)?;
+                    let portions: PositiveInt = row.get(2)?;
                     let cooked_at: String = row.get(3)?;
                     let created_at: String = row.get(4)?;
                     let deleted_at: Option<String> = row.get(5)?;
@@ -84,16 +103,74 @@ impl CookingsStorage for CookingsSqliteStorage {
             return Ok(None);
         };
 
-        let cooking = Cooking::create(
-            id,
-            dish_id,
-            portions,
-            crate::utils::parse(&cooked_at)?,
+        let record_lifetime = RecordLifetime::create(
             crate::utils::parse(&created_at)?,
+            None,
             crate::utils::parse_opt(deleted_at)?,
         )?;
 
-        Ok(Some(cooking))
+        Ok(Some(Cooking {
+            id,
+            dish_id,
+            portions,
+            cooked_at: crate::utils::parse(&cooked_at)?,
+            record_lifetime,
+        }))
+    }
+
+    async fn find_by_spec<S: SqlSpecification>(
+        &self,
+        spec: &S,
+    ) -> Result<Vec<Cooking>, Box<dyn std::error::Error>> {
+        let (where_clause, parameters) = spec.to_sql_where();
+        let query = format!(
+            "SELECT id, dish_id, portions, cooked_at, created_at, deleted_at
+             FROM cookings
+             WHERE {}",
+            where_clause
+        );
+
+        let rows = self
+            .connection
+            .conn(move |connection| {
+                let mut stmt = connection.prepare(&query)?;
+                let mapped = stmt.query_map(params_from_iter(parameters), |row| {
+                    Ok((
+                        row.get::<_, EntityId>(0)?,
+                        row.get::<_, EntityId>(1)?,
+                        row.get::<_, PositiveInt>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, Option<String>>(5)?,
+                    ))
+                })?;
+
+                let mut items = Vec::new();
+                for item in mapped {
+                    items.push(item?);
+                }
+                Ok(items)
+            })
+            .await?;
+
+        let mut cookings = Vec::with_capacity(rows.len());
+        for (id, dish_id, portions, cooked_at, created_at, deleted_at) in rows {
+            let record_lifetime = RecordLifetime::create(
+                crate::utils::parse(&created_at)?,
+                None,
+                crate::utils::parse_opt(deleted_at)?,
+            )?;
+
+            cookings.push(Cooking {
+                id,
+                dish_id,
+                portions,
+                cooked_at: crate::utils::parse(&cooked_at)?,
+                record_lifetime,
+            });
+        }
+
+        Ok(cookings)
     }
 
     async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
@@ -120,12 +197,12 @@ impl CookingsStorage for CookingsSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            cooking.dish_id.value().into(),
-            cooking.portions.value().into(),
+            to_sql_value(&cooking.dish_id),
+            to_sql_value(&cooking.portions),
             crate::utils::fmt(cooking.cooked_at).into(),
             crate::utils::fmt(cooking.record_lifetime.created_at).into(),
             crate::utils::fmt_opt(cooking.record_lifetime.deleted_at).into(),
-            cooking.id.value().into(),
+            to_sql_value(&cooking.id),
         ];
 
         self.connection

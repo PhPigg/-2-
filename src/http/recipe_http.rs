@@ -7,8 +7,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    contracts::{dish_contract::DishesStorage, recipe_contract::RecipesStorage},
-    http::{ErrorResponse, RequestContext},
+    contracts::{
+        dish_contract::DishesStorage, recipe_contract::RecipesStorage,
+        specification::RecipeByDishIdSpec,
+    },
+    http::{Envelope, RequestContext},
     models::{
         recipe::Recipe,
         value_objects::{FormatOptions, Name, PositiveInt},
@@ -52,12 +55,12 @@ pub async fn add_recipe(
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
     let Ok(dish_id) = Uuid::parse_str(&payload.dish_id) else {
-        return ErrorResponse::bad_request("invalid dish id");
+        return Envelope::bad_request("invalid dish id");
     };
 
     let cooking_time_min = match PositiveInt::new(payload.cooking_time_min) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let technology = match Name::new_with_format(
@@ -65,26 +68,38 @@ pub async fn add_recipe(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(tech) => tech,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let dish = match context.dishes_storage.get(dish_id).await {
         Ok(Some(dish)) => dish,
-        Ok(None) => return ErrorResponse::not_found("dish not found"),
+        Ok(None) => return Envelope::not_found("dish not found"),
         Err(error) => {
             eprintln!("Failed to find dish for recipe: {error}");
-            return ErrorResponse::internal_error();
+            return Envelope::internal_error();
         }
     };
+
+    let spec = RecipeByDishIdSpec { dish_id: dish.id };
+    match context.recipes_storage.find_by_spec(&spec).await {
+        Ok(existing) if !existing.is_empty() => {
+            return Envelope::conflict("recipe for this dish already exists");
+        }
+        Err(error) => {
+            eprintln!("Failed to check existing recipe: {error}");
+            return Envelope::internal_error();
+        }
+        _ => {}
+    }
 
     let recipe = Recipe::create_new(&dish, cooking_time_min, technology);
     let response_body = RecipeResponse::from(&recipe);
 
     match context.recipes_storage.add(recipe).await {
-        Ok(()) => Response::Created().with_json(response_body),
+        Ok(()) => Envelope::created(response_body),
         Err(error) => {
             eprintln!("Failed to add recipe: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }
@@ -94,15 +109,15 @@ pub async fn get_recipe(
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
     let Ok(id) = Uuid::parse_str(id) else {
-        return ErrorResponse::bad_request("invalid recipe id");
+        return Envelope::bad_request("invalid recipe id");
     };
 
     match context.recipes_storage.get(id).await {
-        Ok(Some(recipe)) => Response::OK().with_json(RecipeResponse::from(&recipe)),
-        Ok(None) => ErrorResponse::not_found("recipe not found"),
+        Ok(Some(recipe)) => Envelope::ok(RecipeResponse::from(&recipe)),
+        Ok(None) => Envelope::not_found("recipe not found"),
         Err(error) => {
             eprintln!("Failed to get recipe: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }
@@ -113,12 +128,12 @@ pub async fn update_recipe(
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
     let Ok(id) = Uuid::parse_str(id) else {
-        return ErrorResponse::bad_request("invalid recipe id");
+        return Envelope::bad_request("invalid recipe id");
     };
 
     let cooking_time_min = match PositiveInt::new(payload.cooking_time_min) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let technology = match Name::new_with_format(
@@ -126,15 +141,15 @@ pub async fn update_recipe(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(tech) => tech,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let mut recipe = match context.recipes_storage.get(id).await {
         Ok(Some(recipe)) => recipe,
-        Ok(None) => return ErrorResponse::not_found("recipe not found"),
+        Ok(None) => return Envelope::not_found("recipe not found"),
         Err(error) => {
             eprintln!("Failed to get recipe for update: {error}");
-            return ErrorResponse::internal_error();
+            return Envelope::internal_error();
         }
     };
 
@@ -143,10 +158,10 @@ pub async fn update_recipe(
     recipe.record_lifetime.mark_updated();
 
     match context.recipes_storage.update(&recipe).await {
-        Ok(()) => Response::OK().with_json(RecipeResponse::from(&recipe)),
+        Ok(()) => Envelope::ok(RecipeResponse::from(&recipe)),
         Err(error) => {
             eprintln!("Failed to update recipe: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }
@@ -156,14 +171,23 @@ pub async fn remove_recipe(
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
     let Ok(id) = Uuid::parse_str(id) else {
-        return ErrorResponse::bad_request("invalid recipe id");
+        return Envelope::bad_request("invalid recipe id");
     };
 
+    match context.recipes_storage.get(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return Envelope::not_found("recipe not found"),
+        Err(error) => {
+            eprintln!("Failed to check recipe before delete: {error}");
+            return Envelope::internal_error();
+        }
+    }
+
     match context.recipes_storage.remove(id).await {
-        Ok(()) => Response::NoContent(),
+        Ok(()) => Envelope::ok("recipe deleted"),
         Err(error) => {
             eprintln!("Failed to remove recipe: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }

@@ -1,4 +1,9 @@
 use std::fmt;
+
+use async_sqlite::rusqlite::{
+    types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef},
+    Result as SqliteResult,
+};
 use time::{macros::datetime, OffsetDateTime};
 use uuid::Uuid;
 
@@ -55,6 +60,19 @@ impl EntityId {
 impl Default for EntityId {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl ToSql for EntityId {
+    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
+        self.0.to_sql()
+    }
+}
+
+impl FromSql for EntityId {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let uuid = Uuid::column_result(value)?;
+        EntityId::create(uuid).map_err(|e| FromSqlError::Other(Box::new(e)))
     }
 }
 
@@ -274,6 +292,19 @@ impl Name {
     }
 }
 
+impl ToSql for Name {
+    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
+        self.0.to_sql()
+    }
+}
+
+impl FromSql for Name {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let text = String::column_result(value)?;
+        Name::new(text).map_err(|e| FromSqlError::Other(Box::new(e)))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NonNegativeFloat(f32);
 
@@ -316,6 +347,19 @@ impl NonNegativeFloat {
     }
 }
 
+impl ToSql for NonNegativeFloat {
+    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
+        self.0.to_sql()
+    }
+}
+
+impl FromSql for NonNegativeFloat {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let num = f32::column_result(value)?;
+        NonNegativeFloat::new(num).map_err(|e| FromSqlError::Other(Box::new(e)))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PositiveInt(i32);
 
@@ -331,15 +375,12 @@ impl IntValueError {
         }
     }
 }
-
 impl fmt::Display for IntValueError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.as_str())
     }
 }
-
 impl std::error::Error for IntValueError {}
-
 impl PositiveInt {
     pub fn new(value: i32) -> Result<Self, IntValueError> {
         if value <= 0 {
@@ -347,8 +388,18 @@ impl PositiveInt {
         }
         Ok(Self(value))
     }
-
     pub fn value(&self) -> i32 {
         self.0
+    }
+}
+impl ToSql for PositiveInt {
+    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
+        self.0.to_sql()
+    }
+}
+impl FromSql for PositiveInt {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        let num = i32::column_result(value)?;
+        PositiveInt::new(num).map_err(|e| FromSqlError::Other(Box::new(e)))
     }
 }

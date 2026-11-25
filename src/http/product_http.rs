@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    contracts::product_contract::ProductsStorage,
-    http::{ErrorResponse, RequestContext},
+    contracts::{product_contract::ProductsStorage, specification::ProductByNameSpec},
+    http::{Envelope, RequestContext},
     models::{
         product::Product,
         value_objects::{FormatOptions, Name, NonNegativeFloat},
@@ -61,32 +61,44 @@ pub async fn add_product(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(name) => name,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let calories_per_100g = match NonNegativeFloat::new(payload.calories_per_100g) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let weight_grams = match NonNegativeFloat::new(payload.weight_grams) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let price_per_kg = match NonNegativeFloat::new(payload.price_per_kg) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
+
+    let spec = ProductByNameSpec { name: name.clone() };
+    match context.products_storage.find_by_spec(&spec).await {
+        Ok(existing) if !existing.is_empty() => {
+            return Envelope::conflict("product with this name already exists");
+        }
+        Err(error) => {
+            eprintln!("Failed to check duplicate product: {error}");
+            return Envelope::internal_error();
+        }
+        _ => {}
+    }
 
     let product = Product::create_new(name, calories_per_100g, weight_grams, price_per_kg);
     let response_body = ProductResponse::from(&product);
 
     match context.products_storage.add(product).await {
-        Ok(()) => Response::Created().with_json(response_body),
+        Ok(()) => Envelope::created(response_body),
         Err(error) => {
             eprintln!("Failed to add product: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }
@@ -96,15 +108,15 @@ pub async fn get_product(
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
     let Ok(id) = Uuid::parse_str(id) else {
-        return ErrorResponse::bad_request("invalid product id");
+        return Envelope::bad_request("invalid product id");
     };
 
     match context.products_storage.get(id).await {
-        Ok(Some(product)) => Response::OK().with_json(ProductResponse::from(&product)),
-        Ok(None) => ErrorResponse::not_found("product not found"),
+        Ok(Some(product)) => Envelope::ok(ProductResponse::from(&product)),
+        Ok(None) => Envelope::not_found("product not found"),
         Err(error) => {
             eprintln!("Failed to get product: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }
@@ -115,7 +127,7 @@ pub async fn update_product(
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
     let Ok(id) = Uuid::parse_str(id) else {
-        return ErrorResponse::bad_request("invalid product id");
+        return Envelope::bad_request("invalid product id");
     };
 
     let name = match Name::new_with_format(
@@ -123,32 +135,44 @@ pub async fn update_product(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(name) => name,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let calories_per_100g = match NonNegativeFloat::new(payload.calories_per_100g) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let weight_grams = match NonNegativeFloat::new(payload.weight_grams) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let price_per_kg = match NonNegativeFloat::new(payload.price_per_kg) {
         Ok(val) => val,
-        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.as_str()),
     };
 
     let mut product = match context.products_storage.get(id).await {
         Ok(Some(product)) => product,
-        Ok(None) => return ErrorResponse::not_found("product not found"),
+        Ok(None) => return Envelope::not_found("product not found"),
         Err(error) => {
             eprintln!("Failed to get product for update: {error}");
-            return ErrorResponse::internal_error();
+            return Envelope::internal_error();
         }
     };
+
+    let spec = ProductByNameSpec { name: name.clone() };
+    match context.products_storage.find_by_spec(&spec).await {
+        Ok(existing) if existing.iter().any(|p| p.id != product.id) => {
+            return Envelope::conflict("product with this name already exists");
+        }
+        Err(error) => {
+            eprintln!("Failed to check duplicate product on update: {error}");
+            return Envelope::internal_error();
+        }
+        _ => {}
+    }
 
     product.name = name;
     product.calories_per_100g = calories_per_100g;
@@ -157,10 +181,10 @@ pub async fn update_product(
     product.record_lifetime.mark_updated();
 
     match context.products_storage.update(&product).await {
-        Ok(()) => Response::OK().with_json(ProductResponse::from(&product)),
+        Ok(()) => Envelope::ok(ProductResponse::from(&product)),
         Err(error) => {
             eprintln!("Failed to update product: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }
@@ -170,14 +194,23 @@ pub async fn remove_product(
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
     let Ok(id) = Uuid::parse_str(id) else {
-        return ErrorResponse::bad_request("invalid product id");
+        return Envelope::bad_request("invalid product id");
     };
 
+    match context.products_storage.get(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return Envelope::not_found("product not found"),
+        Err(error) => {
+            eprintln!("Failed to check product before delete: {error}");
+            return Envelope::internal_error();
+        }
+    }
+
     match context.products_storage.remove(id).await {
-        Ok(()) => Response::NoContent(),
+        Ok(()) => Envelope::ok("product deleted"),
         Err(error) => {
             eprintln!("Failed to remove product: {error}");
-            ErrorResponse::internal_error()
+            Envelope::internal_error()
         }
     }
 }

@@ -1,11 +1,16 @@
 use std::path::PathBuf;
 
-use async_sqlite::rusqlite::{params_from_iter, types::Value};
+use async_sqlite::rusqlite::{
+    params_from_iter,
+    types::{ToSql, ToSqlOutput, Value, ValueRef},
+};
 use async_sqlite::{JournalMode, Pool, PoolBuilder};
 use uuid::Uuid;
 
 use crate::contracts::dish_contract::DishesStorage;
+use crate::contracts::specification::SqlSpecification;
 use crate::models::dish::Dish;
+use crate::models::value_objects::{EntityId, Name, NonNegativeFloat, RecordLifetime};
 
 pub struct DishesSqliteStorage {
     connection: Pool,
@@ -23,6 +28,20 @@ impl DishesSqliteStorage {
     }
 }
 
+fn to_sql_value<T: ToSql>(val: &T) -> Value {
+    match val.to_sql().expect("SQL conversion error") {
+        ToSqlOutput::Owned(v) => v,
+        ToSqlOutput::Borrowed(v) => match v {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(i) => Value::Integer(i),
+            ValueRef::Real(f) => Value::Real(f),
+            ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
+            ValueRef::Blob(b) => Value::Blob(b.to_vec()),
+        },
+        _ => Value::Null,
+    }
+}
+
 impl DishesStorage for DishesSqliteStorage {
     async fn add(&self, dish: Dish) -> Result<(), Box<dyn std::error::Error>> {
         const QUERY: &str = "
@@ -31,11 +50,11 @@ impl DishesStorage for DishesSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            dish.id.value().into(),
-            dish.name.into_inner().into(),
-            dish.kind.into_inner().into(),
-            dish.output_grams.value().into(),
-            dish.image.map(|img| img.into_inner()).into(),
+            to_sql_value(&dish.id),
+            to_sql_value(&dish.name),
+            to_sql_value(&dish.kind),
+            to_sql_value(&dish.output_grams),
+            to_sql_value(&dish.image),
             crate::utils::fmt(dish.record_lifetime.created_at).into(),
             crate::utils::fmt_opt(dish.record_lifetime.updated_at).into(),
             crate::utils::fmt_opt(dish.record_lifetime.deleted_at).into(),
@@ -64,11 +83,11 @@ impl DishesStorage for DishesSqliteStorage {
             .connection
             .conn(move |connection| {
                 let result = connection.query_row(QUERY, params_from_iter(parameters), |row| {
-                    let id: Uuid = row.get(0)?;
-                    let name: String = row.get(1)?;
-                    let kind: String = row.get(2)?;
-                    let output_grams: f32 = row.get(3)?;
-                    let image: Option<String> = row.get(4)?;
+                    let id: EntityId = row.get(0)?;
+                    let name: Name = row.get(1)?;
+                    let kind: Name = row.get(2)?;
+                    let output_grams: NonNegativeFloat = row.get(3)?;
+                    let image: Option<Name> = row.get(4)?;
                     let created_at: String = row.get(5)?;
                     let updated_at: Option<String> = row.get(6)?;
                     let deleted_at: Option<String> = row.get(7)?;
@@ -98,18 +117,78 @@ impl DishesStorage for DishesSqliteStorage {
             return Ok(None);
         };
 
-        let dish = Dish::create(
-            id,
-            name,
-            kind,
-            output_grams,
-            image,
+        let record_lifetime = RecordLifetime::create(
             crate::utils::parse(&created_at)?,
             crate::utils::parse_opt(updated_at)?,
             crate::utils::parse_opt(deleted_at)?,
         )?;
 
-        Ok(Some(dish))
+        Ok(Some(Dish {
+            id,
+            name,
+            kind,
+            output_grams,
+            image,
+            record_lifetime,
+        }))
+    }
+
+    async fn find_by_spec<S: SqlSpecification>(
+        &self,
+        spec: &S,
+    ) -> Result<Vec<Dish>, Box<dyn std::error::Error>> {
+        let (where_clause, parameters) = spec.to_sql_where();
+        let query = format!(
+            "SELECT id, name, kind, output_grams, image, created_at, updated_at, deleted_at
+             FROM dishes
+             WHERE {}",
+            where_clause
+        );
+
+        let rows = self
+            .connection
+            .conn(move |connection| {
+                let mut stmt = connection.prepare(&query)?;
+                let mapped = stmt.query_map(params_from_iter(parameters), |row| {
+                    Ok((
+                        row.get::<_, EntityId>(0)?,
+                        row.get::<_, Name>(1)?,
+                        row.get::<_, Name>(2)?,
+                        row.get::<_, NonNegativeFloat>(3)?,
+                        row.get::<_, Option<Name>>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, Option<String>>(6)?,
+                        row.get::<_, Option<String>>(7)?,
+                    ))
+                })?;
+
+                let mut items = Vec::new();
+                for item in mapped {
+                    items.push(item?);
+                }
+                Ok(items)
+            })
+            .await?;
+
+        let mut dishes = Vec::with_capacity(rows.len());
+        for (id, name, kind, output_grams, image, created_at, updated_at, deleted_at) in rows {
+            let record_lifetime = RecordLifetime::create(
+                crate::utils::parse(&created_at)?,
+                crate::utils::parse_opt(updated_at)?,
+                crate::utils::parse_opt(deleted_at)?,
+            )?;
+
+            dishes.push(Dish {
+                id,
+                name,
+                kind,
+                output_grams,
+                image,
+                record_lifetime,
+            });
+        }
+
+        Ok(dishes)
     }
 
     async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
@@ -136,14 +215,14 @@ impl DishesStorage for DishesSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            dish.name.clone().into_inner().into(),
-            dish.kind.clone().into_inner().into(),
-            dish.output_grams.value().into(),
-            dish.image.clone().map(|img| img.into_inner()).into(),
+            to_sql_value(&dish.name),
+            to_sql_value(&dish.kind),
+            to_sql_value(&dish.output_grams),
+            to_sql_value(&dish.image),
             crate::utils::fmt(dish.record_lifetime.created_at).into(),
             crate::utils::fmt_opt(dish.record_lifetime.updated_at).into(),
             crate::utils::fmt_opt(dish.record_lifetime.deleted_at).into(),
-            dish.id.value().into(),
+            to_sql_value(&dish.id),
         ];
 
         self.connection

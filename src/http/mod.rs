@@ -1,6 +1,7 @@
-use std::sync::Arc;
 use ohkami::Response;
 use serde::Serialize;
+use std::sync::Arc;
+use time::OffsetDateTime;
 
 use crate::contracts_impl::cooking_sqlite_storage::CookingsSqliteStorage;
 use crate::contracts_impl::dish_sqlite_storage::DishesSqliteStorage;
@@ -13,22 +14,60 @@ pub mod product_http;
 pub mod recipe_http;
 
 #[derive(Serialize)]
-pub struct ErrorResponse {
-    pub message: &'static str,
+pub struct Envelope<T: Serialize> {
+    pub data: Option<T>,
+    pub error_message: Option<String>,
+    pub time_generated: String,
 }
 
-impl ErrorResponse {
-    pub fn bad_request(message: &'static str) -> Response {
-        Response::BadRequest().with_json(Self { message })
+impl<T: Serialize> Envelope<T> {
+    pub fn ok(data: T) -> Response {
+        Response::OK().with_json(Self {
+            data: Some(data),
+            error_message: None,
+            time_generated: crate::utils::fmt(OffsetDateTime::now_utc()),
+        })
     }
 
-    pub fn not_found(message: &'static str) -> Response {
-        Response::NotFound().with_json(Self { message })
+    pub fn created(data: T) -> Response {
+        Response::Created().with_json(Self {
+            data: Some(data),
+            error_message: None,
+            time_generated: crate::utils::fmt(OffsetDateTime::now_utc()),
+        })
+    }
+}
+
+impl Envelope<()> {
+    pub fn bad_request(message: &str) -> Response {
+        Response::BadRequest().with_json(Self {
+            data: None,
+            error_message: Some(message.to_string()),
+            time_generated: crate::utils::fmt(OffsetDateTime::now_utc()),
+        })
+    }
+
+    pub fn not_found(message: &str) -> Response {
+        Response::NotFound().with_json(Self {
+            data: None,
+            error_message: Some(message.to_string()),
+            time_generated: crate::utils::fmt(OffsetDateTime::now_utc()),
+        })
+    }
+
+    pub fn conflict(message: &str) -> Response {
+        Response::Conflict().with_json(Self {
+            data: None,
+            error_message: Some(message.to_string()),
+            time_generated: crate::utils::fmt(OffsetDateTime::now_utc()),
+        })
     }
 
     pub fn internal_error() -> Response {
         Response::InternalServerError().with_json(Self {
-            message: "database error",
+            data: None,
+            error_message: Some("database error".to_string()),
+            time_generated: crate::utils::fmt(OffsetDateTime::now_utc()),
         })
     }
 }
