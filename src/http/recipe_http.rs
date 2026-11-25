@@ -4,13 +4,15 @@ use ohkami::{
     Response,
 };
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
     contracts::{dish_contract::DishesStorage, recipe_contract::RecipesStorage},
     http::{ErrorResponse, RequestContext},
-    models::recipe::Recipe,
+    models::{
+        recipe::Recipe,
+        value_objects::{FormatOptions, Name, PositiveInt},
+    },
 };
 
 #[derive(Deserialize)]
@@ -37,10 +39,10 @@ pub struct RecipeResponse {
 impl From<&Recipe> for RecipeResponse {
     fn from(recipe: &Recipe) -> Self {
         Self {
-            id: recipe.id.to_string(),
-            dish_id: recipe.dish_id.to_string(),
-            cooking_time_min: recipe.cooking_time_min,
-            technology: recipe.technology.clone(),
+            id: recipe.id.value().to_string(),
+            dish_id: recipe.dish_id.value().to_string(),
+            cooking_time_min: recipe.cooking_time_min.value(),
+            technology: recipe.technology.value().to_string(),
         }
     }
 }
@@ -53,6 +55,19 @@ pub async fn add_recipe(
         return ErrorResponse::bad_request("invalid dish id");
     };
 
+    let cooking_time_min = match PositiveInt::new(payload.cooking_time_min) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let technology = match Name::new_with_format(
+        payload.technology,
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(tech) => tech,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
     let dish = match context.dishes_storage.get(dish_id).await {
         Ok(Some(dish)) => dish,
         Ok(None) => return ErrorResponse::not_found("dish not found"),
@@ -62,7 +77,7 @@ pub async fn add_recipe(
         }
     };
 
-    let recipe = Recipe::create_new(&dish, payload.cooking_time_min, payload.technology);
+    let recipe = Recipe::create_new(&dish, cooking_time_min, technology);
     let response_body = RecipeResponse::from(&recipe);
 
     match context.recipes_storage.add(recipe).await {
@@ -101,6 +116,19 @@ pub async fn update_recipe(
         return ErrorResponse::bad_request("invalid recipe id");
     };
 
+    let cooking_time_min = match PositiveInt::new(payload.cooking_time_min) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let technology = match Name::new_with_format(
+        payload.technology,
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(tech) => tech,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
     let mut recipe = match context.recipes_storage.get(id).await {
         Ok(Some(recipe)) => recipe,
         Ok(None) => return ErrorResponse::not_found("recipe not found"),
@@ -110,9 +138,9 @@ pub async fn update_recipe(
         }
     };
 
-    recipe.cooking_time_min = payload.cooking_time_min;
-    recipe.technology = payload.technology;
-    recipe.updated_at = Some(OffsetDateTime::now_utc());
+    recipe.cooking_time_min = cooking_time_min;
+    recipe.technology = technology;
+    recipe.record_lifetime.mark_updated();
 
     match context.recipes_storage.update(&recipe).await {
         Ok(()) => Response::OK().with_json(RecipeResponse::from(&recipe)),

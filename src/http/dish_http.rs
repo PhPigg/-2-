@@ -4,13 +4,15 @@ use ohkami::{
     Response,
 };
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
     contracts::dish_contract::DishesStorage,
     http::{ErrorResponse, RequestContext},
-    models::dish::Dish,
+    models::{
+        dish::Dish,
+        value_objects::{FormatOptions, Name, NonNegativeFloat},
+    },
 };
 
 #[derive(Deserialize)]
@@ -41,11 +43,11 @@ pub struct DishResponse {
 impl From<&Dish> for DishResponse {
     fn from(dish: &Dish) -> Self {
         Self {
-            id: dish.id.to_string(),
-            name: dish.name.clone(),
-            kind: dish.kind.clone(),
-            output_grams: dish.output_grams,
-            image: dish.image.clone(),
+            id: dish.id.value().to_string(),
+            name: dish.name.value().to_string(),
+            kind: dish.kind.value().to_string(),
+            output_grams: dish.output_grams.value(),
+            image: dish.image.as_ref().map(|img| img.value().to_string()),
         }
     }
 }
@@ -54,12 +56,36 @@ pub async fn add_dish(
     Json(payload): Json<AddDishPayload>,
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
-    let dish = Dish::create_new(
+    let name = match Name::new_with_format(
         payload.name,
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(name) => name,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let kind = match Name::new_with_format(
         payload.kind,
-        payload.output_grams,
-        payload.image,
-    );
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(kind) => kind,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let output_grams = match NonNegativeFloat::new(payload.output_grams) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let image = match payload.image {
+        Some(img) => match Name::new_with_format(img, vec![FormatOptions::Trim]) {
+            Ok(valid_img) => Some(valid_img),
+            Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        },
+        None => None,
+    };
+
+    let dish = Dish::create_new(name, kind, output_grams, image);
     let response_body = DishResponse::from(&dish);
 
     match context.dishes_storage.add(dish).await {
@@ -98,6 +124,35 @@ pub async fn update_dish(
         return ErrorResponse::bad_request("invalid dish id");
     };
 
+    let name = match Name::new_with_format(
+        payload.name,
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(name) => name,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let kind = match Name::new_with_format(
+        payload.kind,
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(kind) => kind,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let output_grams = match NonNegativeFloat::new(payload.output_grams) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let image = match payload.image {
+        Some(img) => match Name::new_with_format(img, vec![FormatOptions::Trim]) {
+            Ok(valid_img) => Some(valid_img),
+            Err(err) => return ErrorResponse::bad_request(err.as_str()),
+        },
+        None => None,
+    };
+
     let mut dish = match context.dishes_storage.get(id).await {
         Ok(Some(dish)) => dish,
         Ok(None) => return ErrorResponse::not_found("dish not found"),
@@ -107,11 +162,11 @@ pub async fn update_dish(
         }
     };
 
-    dish.name = payload.name;
-    dish.kind = payload.kind;
-    dish.output_grams = payload.output_grams;
-    dish.image = payload.image;
-    dish.updated_at = Some(OffsetDateTime::now_utc());
+    dish.name = name;
+    dish.kind = kind;
+    dish.output_grams = output_grams;
+    dish.image = image;
+    dish.record_lifetime.mark_updated();
 
     match context.dishes_storage.update(&dish).await {
         Ok(()) => Response::OK().with_json(DishResponse::from(&dish)),

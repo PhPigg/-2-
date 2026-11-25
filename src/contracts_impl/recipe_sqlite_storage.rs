@@ -32,13 +32,13 @@ impl RecipesStorage for RecipesSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            recipe.id.into(),
-            recipe.dish_id.into(),
-            recipe.cooking_time_min.into(),
-            recipe.technology.into(),
-            crate::utils::fmt(recipe.created_at).into(),
-            crate::utils::fmt_opt(recipe.updated_at).into(),
-            crate::utils::fmt_opt(recipe.deleted_at).into(),
+            recipe.id.value().into(),
+            recipe.dish_id.value().into(),
+            recipe.cooking_time_min.value().into(),
+            recipe.technology.into_inner().into(),
+            crate::utils::fmt(recipe.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(recipe.record_lifetime.updated_at).into(),
+            crate::utils::fmt_opt(recipe.record_lifetime.deleted_at).into(),
         ];
 
         self.connection
@@ -98,15 +98,17 @@ impl RecipesStorage for RecipesSqliteStorage {
             return Ok(None);
         };
 
-        Ok(Some(Recipe {
+        let recipe = Recipe::create(
             id,
             dish_id,
             cooking_time_min,
             technology,
-            created_at: crate::utils::parse(&created_at)?,
-            updated_at: crate::utils::parse_opt(updated_at)?,
-            deleted_at: crate::utils::parse_opt(deleted_at)?,
-        }))
+            crate::utils::parse(&created_at)?,
+            crate::utils::parse_opt(updated_at)?,
+            crate::utils::parse_opt(deleted_at)?,
+        )?;
+
+        Ok(Some(recipe))
     }
 
     async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
@@ -133,13 +135,13 @@ impl RecipesStorage for RecipesSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            recipe.dish_id.into(),
-            recipe.cooking_time_min.into(),
-            recipe.technology.clone().into(),
-            crate::utils::fmt(recipe.created_at).into(),
-            crate::utils::fmt_opt(recipe.updated_at).into(),
-            crate::utils::fmt_opt(recipe.deleted_at).into(),
-            recipe.id.into(),
+            recipe.dish_id.value().into(),
+            recipe.cooking_time_min.value().into(),
+            recipe.technology.clone().into_inner().into(),
+            crate::utils::fmt(recipe.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(recipe.record_lifetime.updated_at).into(),
+            crate::utils::fmt_opt(recipe.record_lifetime.deleted_at).into(),
+            recipe.id.value().into(),
         ];
 
         self.connection

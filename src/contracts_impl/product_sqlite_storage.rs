@@ -32,14 +32,14 @@ impl ProductsStorage for ProductsSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            product.id.into(),
-            product.name.into(),
-            product.calories_per_100g.into(),
-            product.weight_grams.into(),
-            product.price_per_kg.into(),
-            crate::utils::fmt(product.created_at).into(),
-            crate::utils::fmt_opt(product.updated_at).into(),
-            crate::utils::fmt_opt(product.deleted_at).into(),
+            product.id.value().into(),
+            product.name.into_inner().into(),
+            product.calories_per_100g.value().into(),
+            product.weight_grams.value().into(),
+            product.price_per_kg.value().into(),
+            crate::utils::fmt(product.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(product.record_lifetime.updated_at).into(),
+            crate::utils::fmt_opt(product.record_lifetime.deleted_at).into(),
         ];
 
         self.connection
@@ -109,16 +109,18 @@ impl ProductsStorage for ProductsSqliteStorage {
             return Ok(None);
         };
 
-        Ok(Some(Product {
+        let product = Product::create(
             id,
             name,
             calories_per_100g,
             weight_grams,
             price_per_kg,
-            created_at: crate::utils::parse(&created_at)?,
-            updated_at: crate::utils::parse_opt(updated_at)?,
-            deleted_at: crate::utils::parse_opt(deleted_at)?,
-        }))
+            crate::utils::parse(&created_at)?,
+            crate::utils::parse_opt(updated_at)?,
+            crate::utils::parse_opt(deleted_at)?,
+        )?;
+
+        Ok(Some(product))
     }
 
     async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
@@ -145,14 +147,14 @@ impl ProductsStorage for ProductsSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            product.name.clone().into(),
-            product.calories_per_100g.into(),
-            product.weight_grams.into(),
-            product.price_per_kg.into(),
-            crate::utils::fmt(product.created_at).into(),
-            crate::utils::fmt_opt(product.updated_at).into(),
-            crate::utils::fmt_opt(product.deleted_at).into(),
-            product.id.into(),
+            product.name.clone().into_inner().into(),
+            product.calories_per_100g.value().into(),
+            product.weight_grams.value().into(),
+            product.price_per_kg.value().into(),
+            crate::utils::fmt(product.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(product.record_lifetime.updated_at).into(),
+            crate::utils::fmt_opt(product.record_lifetime.deleted_at).into(),
+            product.id.value().into(),
         ];
 
         self.connection

@@ -4,13 +4,15 @@ use ohkami::{
     Response,
 };
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
     contracts::product_contract::ProductsStorage,
     http::{ErrorResponse, RequestContext},
-    models::product::Product,
+    models::{
+        product::Product,
+        value_objects::{FormatOptions, Name, NonNegativeFloat},
+    },
 };
 
 #[derive(Deserialize)]
@@ -41,11 +43,11 @@ pub struct ProductResponse {
 impl From<&Product> for ProductResponse {
     fn from(product: &Product) -> Self {
         Self {
-            id: product.id.to_string(),
-            name: product.name.clone(),
-            calories_per_100g: product.calories_per_100g,
-            weight_grams: product.weight_grams,
-            price_per_kg: product.price_per_kg,
+            id: product.id.value().to_string(),
+            name: product.name.value().to_string(),
+            calories_per_100g: product.calories_per_100g.value(),
+            weight_grams: product.weight_grams.value(),
+            price_per_kg: product.price_per_kg.value(),
         }
     }
 }
@@ -54,12 +56,30 @@ pub async fn add_product(
     Json(payload): Json<AddProductPayload>,
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
-    let product = Product::create_new(
+    let name = match Name::new_with_format(
         payload.name,
-        payload.calories_per_100g,
-        payload.weight_grams,
-        payload.price_per_kg,
-    );
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(name) => name,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let calories_per_100g = match NonNegativeFloat::new(payload.calories_per_100g) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let weight_grams = match NonNegativeFloat::new(payload.weight_grams) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let price_per_kg = match NonNegativeFloat::new(payload.price_per_kg) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let product = Product::create_new(name, calories_per_100g, weight_grams, price_per_kg);
     let response_body = ProductResponse::from(&product);
 
     match context.products_storage.add(product).await {
@@ -98,6 +118,29 @@ pub async fn update_product(
         return ErrorResponse::bad_request("invalid product id");
     };
 
+    let name = match Name::new_with_format(
+        payload.name,
+        vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
+    ) {
+        Ok(name) => name,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let calories_per_100g = match NonNegativeFloat::new(payload.calories_per_100g) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let weight_grams = match NonNegativeFloat::new(payload.weight_grams) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
+    let price_per_kg = match NonNegativeFloat::new(payload.price_per_kg) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
     let mut product = match context.products_storage.get(id).await {
         Ok(Some(product)) => product,
         Ok(None) => return ErrorResponse::not_found("product not found"),
@@ -107,11 +150,11 @@ pub async fn update_product(
         }
     };
 
-    product.name = payload.name;
-    product.calories_per_100g = payload.calories_per_100g;
-    product.weight_grams = payload.weight_grams;
-    product.price_per_kg = payload.price_per_kg;
-    product.updated_at = Some(OffsetDateTime::now_utc());
+    product.name = name;
+    product.calories_per_100g = calories_per_100g;
+    product.weight_grams = weight_grams;
+    product.price_per_kg = price_per_kg;
+    product.record_lifetime.mark_updated();
 
     match context.products_storage.update(&product).await {
         Ok(()) => Response::OK().with_json(ProductResponse::from(&product)),

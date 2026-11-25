@@ -31,14 +31,14 @@ impl DishesStorage for DishesSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            dish.id.into(),
-            dish.name.into(),
-            dish.kind.into(),
-            dish.output_grams.into(),
-            dish.image.into(),
-            crate::utils::fmt(dish.created_at).into(),
-            crate::utils::fmt_opt(dish.updated_at).into(),
-            crate::utils::fmt_opt(dish.deleted_at).into(),
+            dish.id.value().into(),
+            dish.name.into_inner().into(),
+            dish.kind.into_inner().into(),
+            dish.output_grams.value().into(),
+            dish.image.map(|img| img.into_inner()).into(),
+            crate::utils::fmt(dish.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(dish.record_lifetime.updated_at).into(),
+            crate::utils::fmt_opt(dish.record_lifetime.deleted_at).into(),
         ];
 
         self.connection
@@ -98,16 +98,18 @@ impl DishesStorage for DishesSqliteStorage {
             return Ok(None);
         };
 
-        Ok(Some(Dish {
+        let dish = Dish::create(
             id,
             name,
             kind,
             output_grams,
             image,
-            created_at: crate::utils::parse(&created_at)?,
-            updated_at: crate::utils::parse_opt(updated_at)?,
-            deleted_at: crate::utils::parse_opt(deleted_at)?,
-        }))
+            crate::utils::parse(&created_at)?,
+            crate::utils::parse_opt(updated_at)?,
+            crate::utils::parse_opt(deleted_at)?,
+        )?;
+
+        Ok(Some(dish))
     }
 
     async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
@@ -134,14 +136,14 @@ impl DishesStorage for DishesSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            dish.name.clone().into(),
-            dish.kind.clone().into(),
-            dish.output_grams.into(),
-            dish.image.clone().into(),
-            crate::utils::fmt(dish.created_at).into(),
-            crate::utils::fmt_opt(dish.updated_at).into(),
-            crate::utils::fmt_opt(dish.deleted_at).into(),
-            dish.id.into(),
+            dish.name.clone().into_inner().into(),
+            dish.kind.clone().into_inner().into(),
+            dish.output_grams.value().into(),
+            dish.image.clone().map(|img| img.into_inner()).into(),
+            crate::utils::fmt(dish.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(dish.record_lifetime.updated_at).into(),
+            crate::utils::fmt_opt(dish.record_lifetime.deleted_at).into(),
+            dish.id.value().into(),
         ];
 
         self.connection

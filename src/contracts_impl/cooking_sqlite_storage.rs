@@ -31,12 +31,12 @@ impl CookingsStorage for CookingsSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            cooking.id.into(),
-            cooking.dish_id.into(),
-            cooking.portions.into(),
+            cooking.id.value().into(),
+            cooking.dish_id.value().into(),
+            cooking.portions.value().into(),
             crate::utils::fmt(cooking.cooked_at).into(),
-            crate::utils::fmt(cooking.created_at).into(),
-            crate::utils::fmt_opt(cooking.deleted_at).into(),
+            crate::utils::fmt(cooking.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(cooking.record_lifetime.deleted_at).into(),
         ];
 
         self.connection
@@ -84,14 +84,16 @@ impl CookingsStorage for CookingsSqliteStorage {
             return Ok(None);
         };
 
-        Ok(Some(Cooking {
+        let cooking = Cooking::create(
             id,
             dish_id,
             portions,
-            cooked_at: crate::utils::parse(&cooked_at)?,
-            created_at: crate::utils::parse(&created_at)?,
-            deleted_at: crate::utils::parse_opt(deleted_at)?,
-        }))
+            crate::utils::parse(&cooked_at)?,
+            crate::utils::parse(&created_at)?,
+            crate::utils::parse_opt(deleted_at)?,
+        )?;
+
+        Ok(Some(cooking))
     }
 
     async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
@@ -118,12 +120,12 @@ impl CookingsStorage for CookingsSqliteStorage {
         ";
 
         let parameters: Vec<Value> = vec![
-            cooking.dish_id.into(),
-            cooking.portions.into(),
+            cooking.dish_id.value().into(),
+            cooking.portions.value().into(),
             crate::utils::fmt(cooking.cooked_at).into(),
-            crate::utils::fmt(cooking.created_at).into(),
-            crate::utils::fmt_opt(cooking.deleted_at).into(),
-            cooking.id.into(),
+            crate::utils::fmt(cooking.record_lifetime.created_at).into(),
+            crate::utils::fmt_opt(cooking.record_lifetime.deleted_at).into(),
+            cooking.id.value().into(),
         ];
 
         self.connection

@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{
     contracts::{cooking_contract::CookingsStorage, dish_contract::DishesStorage},
     http::{ErrorResponse, RequestContext},
-    models::cooking::Cooking,
+    models::{cooking::Cooking, value_objects::PositiveInt},
 };
 
 #[derive(Deserialize)]
@@ -35,9 +35,9 @@ pub struct CookingResponse {
 impl From<&Cooking> for CookingResponse {
     fn from(cooking: &Cooking) -> Self {
         Self {
-            id: cooking.id.to_string(),
-            dish_id: cooking.dish_id.to_string(),
-            portions: cooking.portions,
+            id: cooking.id.value().to_string(),
+            dish_id: cooking.dish_id.value().to_string(),
+            portions: cooking.portions.value(),
             cooked_at: crate::utils::fmt(cooking.cooked_at),
         }
     }
@@ -51,6 +51,11 @@ pub async fn add_cooking(
         return ErrorResponse::bad_request("invalid dish id");
     };
 
+    let portions = match PositiveInt::new(payload.portions) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
     let dish = match context.dishes_storage.get(dish_id).await {
         Ok(Some(dish)) => dish,
         Ok(None) => return ErrorResponse::not_found("dish not found"),
@@ -60,7 +65,7 @@ pub async fn add_cooking(
         }
     };
 
-    let cooking = Cooking::create_new(&dish, payload.portions, OffsetDateTime::now_utc());
+    let cooking = Cooking::create_new(&dish, portions, OffsetDateTime::now_utc());
     let response_body = CookingResponse::from(&cooking);
 
     match context.cookings_storage.add(cooking).await {
@@ -99,6 +104,11 @@ pub async fn update_cooking(
         return ErrorResponse::bad_request("invalid cooking id");
     };
 
+    let portions = match PositiveInt::new(payload.portions) {
+        Ok(val) => val,
+        Err(err) => return ErrorResponse::bad_request(err.as_str()),
+    };
+
     let mut cooking = match context.cookings_storage.get(id).await {
         Ok(Some(cooking)) => cooking,
         Ok(None) => return ErrorResponse::not_found("cooking not found"),
@@ -108,7 +118,7 @@ pub async fn update_cooking(
         }
     };
 
-    cooking.portions = payload.portions;
+    cooking.portions = portions;
 
     match context.cookings_storage.update(&cooking).await {
         Ok(()) => Response::OK().with_json(CookingResponse::from(&cooking)),
