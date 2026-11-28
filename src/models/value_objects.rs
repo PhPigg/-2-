@@ -1,37 +1,16 @@
-use std::fmt;
-
-use async_sqlite::rusqlite::{
-    types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef},
-    Result as SqliteResult,
-};
 use time::{macros::datetime, OffsetDateTime};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EntityId(Uuid);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum EntityIdError {
+    #[error("validation.id_empty")]
     EmptyId,
+    #[error("validation.id_invalid")]
     InvalidId,
 }
-
-impl EntityIdError {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            EntityIdError::EmptyId => "ID cannot be empty",
-            EntityIdError::InvalidId => "Invalid ID format",
-        }
-    }
-}
-
-impl fmt::Display for EntityIdError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
-
-impl std::error::Error for EntityIdError {}
 
 impl EntityId {
     pub fn new() -> Self {
@@ -63,19 +42,6 @@ impl Default for EntityId {
     }
 }
 
-impl ToSql for EntityId {
-    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
-        self.0.to_sql()
-    }
-}
-
-impl FromSql for EntityId {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let uuid = Uuid::column_result(value)?;
-        EntityId::create(uuid).map_err(|e| FromSqlError::Other(Box::new(e)))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordLifetime {
     pub(crate) created_at: OffsetDateTime,
@@ -83,34 +49,15 @@ pub struct RecordLifetime {
     pub(crate) deleted_at: Option<OffsetDateTime>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum RecordLifetimeError {
+    #[error("validation.updated_before_created")]
     UpdatedBeforeCreated,
+    #[error("validation.deleted_before_created")]
     DeletedBeforeCreated,
+    #[error("validation.datetime_out_of_range")]
     DateTimeOutOfRange,
 }
-
-impl RecordLifetimeError {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            RecordLifetimeError::UpdatedBeforeCreated => {
-                "Updated date cannot be before created date"
-            }
-            RecordLifetimeError::DeletedBeforeCreated => {
-                "Deleted date cannot be before created date"
-            }
-            RecordLifetimeError::DateTimeOutOfRange => "Date and time is out of valid range",
-        }
-    }
-}
-
-impl fmt::Display for RecordLifetimeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
-
-impl std::error::Error for RecordLifetimeError {}
 
 impl RecordLifetime {
     pub fn new() -> Self {
@@ -178,32 +125,17 @@ impl Default for RecordLifetime {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Name(String);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NameError {
+    #[error("validation.name_empty")]
     NameIsEmpty,
+    #[error("validation.name_too_long")]
     NameTooLong,
+    #[error("validation.name_exceeds_max_length")]
     NameExceedsMaxLength,
+    #[error("validation.name_less_than_min_length")]
     NameLessThanMinLength,
 }
-
-impl NameError {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            NameError::NameIsEmpty => "Name is empty",
-            NameError::NameTooLong => "Name is too long",
-            NameError::NameExceedsMaxLength => "Name exceeds max length",
-            NameError::NameLessThanMinLength => "Name is less than min length",
-        }
-    }
-}
-
-impl fmt::Display for NameError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
-
-impl std::error::Error for NameError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormatOptions {
@@ -292,44 +224,16 @@ impl Name {
     }
 }
 
-impl ToSql for Name {
-    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
-        self.0.to_sql()
-    }
-}
-
-impl FromSql for Name {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let text = String::column_result(value)?;
-        Name::new(text).map_err(|e| FromSqlError::Other(Box::new(e)))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NonNegativeFloat(f32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum FloatValueError {
+    #[error("validation.negative_value")]
     NegativeValue,
+    #[error("validation.not_a_number")]
     NotANumber,
 }
-
-impl FloatValueError {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            FloatValueError::NegativeValue => "Value cannot be negative",
-            FloatValueError::NotANumber => "Value must be a finite number",
-        }
-    }
-}
-
-impl fmt::Display for FloatValueError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
-
-impl std::error::Error for FloatValueError {}
 
 impl NonNegativeFloat {
     pub fn new(value: f32) -> Result<Self, FloatValueError> {
@@ -347,40 +251,15 @@ impl NonNegativeFloat {
     }
 }
 
-impl ToSql for NonNegativeFloat {
-    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
-        self.0.to_sql()
-    }
-}
-
-impl FromSql for NonNegativeFloat {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let num = f32::column_result(value)?;
-        NonNegativeFloat::new(num).map_err(|e| FromSqlError::Other(Box::new(e)))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PositiveInt(i32);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum IntValueError {
+    #[error("validation.must_be_positive")]
     MustBePositive,
 }
 
-impl IntValueError {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            IntValueError::MustBePositive => "Value must be greater than zero",
-        }
-    }
-}
-impl fmt::Display for IntValueError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
-impl std::error::Error for IntValueError {}
 impl PositiveInt {
     pub fn new(value: i32) -> Result<Self, IntValueError> {
         if value <= 0 {
@@ -388,18 +267,8 @@ impl PositiveInt {
         }
         Ok(Self(value))
     }
+
     pub fn value(&self) -> i32 {
         self.0
-    }
-}
-impl ToSql for PositiveInt {
-    fn to_sql(&self) -> SqliteResult<ToSqlOutput<'_>> {
-        self.0.to_sql()
-    }
-}
-impl FromSql for PositiveInt {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let num = i32::column_result(value)?;
-        PositiveInt::new(num).map_err(|e| FromSqlError::Other(Box::new(e)))
     }
 }

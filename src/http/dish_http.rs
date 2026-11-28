@@ -11,12 +11,12 @@ use crate::{
         cooking_contract::CookingsStorage,
         dish_contract::DishesStorage,
         recipe_contract::RecipesStorage,
-        specification::{CookingByDishIdSpec, DishByNameSpec, RecipeByDishIdSpec},
+        specification::{CookingSpecification, DishSpecification, RecipeSpecification},
     },
     http::{Envelope, RequestContext},
     models::{
         dish::Dish,
-        value_objects::{FormatOptions, Name, NonNegativeFloat},
+        value_objects::{EntityId, FormatOptions, Name, NonNegativeFloat},
     },
 };
 
@@ -66,7 +66,7 @@ pub async fn add_dish(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(name) => name,
-        Err(err) => return Envelope::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.to_string()),
     };
 
     let kind = match Name::new_with_format(
@@ -74,32 +74,32 @@ pub async fn add_dish(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(kind) => kind,
-        Err(err) => return Envelope::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.to_string()),
     };
 
     let output_grams = match NonNegativeFloat::new(payload.output_grams) {
         Ok(val) => val,
-        Err(err) => return Envelope::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.to_string()),
     };
 
     let image = match payload.image {
         Some(img) => match Name::new_with_format(img, vec![FormatOptions::Trim]) {
             Ok(valid_img) => Some(valid_img),
-            Err(err) => return Envelope::bad_request(err.as_str()),
+            Err(err) => return Envelope::bad_request(err.to_string()),
         },
         None => None,
     };
 
-    let spec = DishByNameSpec { name: name.clone() };
-    match context.dishes_storage.find_by_spec(&spec).await {
-        Ok(existing) if !existing.is_empty() => {
+    let spec = DishSpecification::new().with_name(name.clone());
+    match context.dishes_storage.get(spec).await {
+        Ok(Some(_)) => {
             return Envelope::conflict("dish with this name already exists");
         }
         Err(error) => {
             eprintln!("Failed to check duplicate dish: {error}");
-            return Envelope::internal_error();
+            return Envelope::internal_error(error.to_string());
         }
-        _ => {}
+        Ok(None) => {}
     }
 
     let dish = Dish::create_new(name, kind, output_grams, image);
@@ -109,7 +109,7 @@ pub async fn add_dish(
         Ok(()) => Envelope::created(response_body),
         Err(error) => {
             eprintln!("Failed to add dish: {error}");
-            Envelope::internal_error()
+            Envelope::internal_error(error.to_string())
         }
     }
 }
@@ -118,16 +118,23 @@ pub async fn get_dish(
     Path(id): Path<&str>,
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
-    let Ok(id) = Uuid::parse_str(id) else {
+    let Ok(uuid) = Uuid::parse_str(id) else {
+        return Envelope::bad_request("invalid dish id");
+    };
+    let Ok(entity_id) = EntityId::create(uuid) else {
         return Envelope::bad_request("invalid dish id");
     };
 
-    match context.dishes_storage.get(id).await {
+    match context
+        .dishes_storage
+        .get(DishSpecification::new().with_id(entity_id))
+        .await
+    {
         Ok(Some(dish)) => Envelope::ok(DishResponse::from(&dish)),
         Ok(None) => Envelope::not_found("dish not found"),
         Err(error) => {
             eprintln!("Failed to get dish: {error}");
-            Envelope::internal_error()
+            Envelope::internal_error(error.to_string())
         }
     }
 }
@@ -137,7 +144,10 @@ pub async fn update_dish(
     Json(payload): Json<UpdateDishPayload>,
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
-    let Ok(id) = Uuid::parse_str(id) else {
+    let Ok(uuid) = Uuid::parse_str(id) else {
+        return Envelope::bad_request("invalid dish id");
+    };
+    let Ok(entity_id) = EntityId::create(uuid) else {
         return Envelope::bad_request("invalid dish id");
     };
 
@@ -146,7 +156,7 @@ pub async fn update_dish(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(name) => name,
-        Err(err) => return Envelope::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.to_string()),
     };
 
     let kind = match Name::new_with_format(
@@ -154,39 +164,43 @@ pub async fn update_dish(
         vec![FormatOptions::Trim, FormatOptions::FirstLetterToUpper],
     ) {
         Ok(kind) => kind,
-        Err(err) => return Envelope::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.to_string()),
     };
 
     let output_grams = match NonNegativeFloat::new(payload.output_grams) {
         Ok(val) => val,
-        Err(err) => return Envelope::bad_request(err.as_str()),
+        Err(err) => return Envelope::bad_request(err.to_string()),
     };
 
     let image = match payload.image {
         Some(img) => match Name::new_with_format(img, vec![FormatOptions::Trim]) {
             Ok(valid_img) => Some(valid_img),
-            Err(err) => return Envelope::bad_request(err.as_str()),
+            Err(err) => return Envelope::bad_request(err.to_string()),
         },
         None => None,
     };
 
-    let mut dish = match context.dishes_storage.get(id).await {
+    let mut dish = match context
+        .dishes_storage
+        .get(DishSpecification::new().with_id(entity_id))
+        .await
+    {
         Ok(Some(dish)) => dish,
         Ok(None) => return Envelope::not_found("dish not found"),
         Err(error) => {
             eprintln!("Failed to get dish for update: {error}");
-            return Envelope::internal_error();
+            return Envelope::internal_error(error.to_string());
         }
     };
 
-    let spec = DishByNameSpec { name: name.clone() };
-    match context.dishes_storage.find_by_spec(&spec).await {
-        Ok(existing) if existing.iter().any(|d| d.id != dish.id) => {
+    let spec = DishSpecification::new().with_name(name.clone());
+    match context.dishes_storage.get(spec).await {
+        Ok(Some(existing)) if existing.id != dish.id => {
             return Envelope::conflict("dish with this name already exists");
         }
         Err(error) => {
             eprintln!("Failed to check duplicate dish on update: {error}");
-            return Envelope::internal_error();
+            return Envelope::internal_error(error.to_string());
         }
         _ => {}
     }
@@ -201,7 +215,7 @@ pub async fn update_dish(
         Ok(()) => Envelope::ok(DishResponse::from(&dish)),
         Err(error) => {
             eprintln!("Failed to update dish: {error}");
-            Envelope::internal_error()
+            Envelope::internal_error(error.to_string())
         }
     }
 }
@@ -210,38 +224,41 @@ pub async fn remove_dish(
     Path(id): Path<&str>,
     Context(context): Context<'_, RequestContext>,
 ) -> Response {
-    let Ok(id) = Uuid::parse_str(id) else {
+    let Ok(uuid) = Uuid::parse_str(id) else {
+        return Envelope::bad_request("invalid dish id");
+    };
+    let Ok(entity_id) = EntityId::create(uuid) else {
         return Envelope::bad_request("invalid dish id");
     };
 
-    let dish = match context.dishes_storage.get(id).await {
+    let dish = match context
+        .dishes_storage
+        .get(DishSpecification::new().with_id(entity_id))
+        .await
+    {
         Ok(Some(dish)) => dish,
         Ok(None) => return Envelope::not_found("dish not found"),
         Err(error) => {
             eprintln!("Failed to get dish before delete: {error}");
-            return Envelope::internal_error();
+            return Envelope::internal_error(error.to_string());
         }
     };
 
-    let recipe_spec = RecipeByDishIdSpec { dish_id: dish.id };
-    if let Ok(recipes) = context.recipes_storage.find_by_spec(&recipe_spec).await {
-        if !recipes.is_empty() {
-            return Envelope::conflict("cannot delete dish with existing recipes");
-        }
+    let recipe_spec = RecipeSpecification::new().with_dish_id(dish.id);
+    if let Ok(Some(_)) = context.recipes_storage.get(recipe_spec).await {
+        return Envelope::conflict("cannot delete dish with existing recipes");
     }
 
-    let cooking_spec = CookingByDishIdSpec { dish_id: dish.id };
-    if let Ok(cookings) = context.cookings_storage.find_by_spec(&cooking_spec).await {
-        if !cookings.is_empty() {
-            return Envelope::conflict("cannot delete dish with existing cookings");
-        }
+    let cooking_spec = CookingSpecification::new().with_dish_id(dish.id);
+    if let Ok(Some(_)) = context.cookings_storage.get(cooking_spec).await {
+        return Envelope::conflict("cannot delete dish with existing cookings");
     }
 
-    match context.dishes_storage.remove(id).await {
+    match context.dishes_storage.remove(uuid).await {
         Ok(()) => Envelope::ok("dish deleted"),
         Err(error) => {
             eprintln!("Failed to remove dish: {error}");
-            Envelope::internal_error()
+            Envelope::internal_error(error.to_string())
         }
     }
 }

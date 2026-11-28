@@ -1,4 +1,3 @@
-use std::fmt;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -7,41 +6,14 @@ use super::value_objects::{
     EntityId, EntityIdError, IntValueError, PositiveInt, RecordLifetime, RecordLifetimeError,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CookingError {
-    IdError(EntityIdError),
-    IntError(IntValueError),
-    RecordLifetimeError(RecordLifetimeError),
-}
-
-impl fmt::Display for CookingError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CookingError::IdError(e) => write!(f, "Cooking ID error: {}", e),
-            CookingError::IntError(e) => write!(f, "Cooking portions error: {}", e),
-            CookingError::RecordLifetimeError(e) => write!(f, "Cooking lifetime error: {}", e),
-        }
-    }
-}
-
-impl std::error::Error for CookingError {}
-
-impl From<EntityIdError> for CookingError {
-    fn from(err: EntityIdError) -> Self {
-        CookingError::IdError(err)
-    }
-}
-
-impl From<IntValueError> for CookingError {
-    fn from(err: IntValueError) -> Self {
-        CookingError::IntError(err)
-    }
-}
-
-impl From<RecordLifetimeError> for CookingError {
-    fn from(err: RecordLifetimeError) -> Self {
-        CookingError::RecordLifetimeError(err)
-    }
+    #[error("Cooking ID error: {0}")]
+    IdError(#[from] EntityIdError),
+    #[error("Cooking portions error: {0}")]
+    IntError(#[from] IntValueError),
+    #[error("Cooking lifetime error: {0}")]
+    RecordLifetimeError(#[from] RecordLifetimeError),
 }
 
 pub struct Cooking {

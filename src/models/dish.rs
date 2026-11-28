@@ -1,4 +1,3 @@
-use std::fmt;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -7,49 +6,16 @@ use super::value_objects::{
     RecordLifetime, RecordLifetimeError,
 };
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum DishError {
-    IdError(EntityIdError),
-    NameError(NameError),
-    FloatError(FloatValueError),
-    RecordLifetimeError(RecordLifetimeError),
-}
-
-impl fmt::Display for DishError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            DishError::IdError(e) => write!(f, "Dish ID error: {}", e),
-            DishError::NameError(e) => write!(f, "Dish text field error: {}", e),
-            DishError::FloatError(e) => write!(f, "Dish numeric value error: {}", e),
-            DishError::RecordLifetimeError(e) => write!(f, "Dish lifetime error: {}", e),
-        }
-    }
-}
-
-impl std::error::Error for DishError {}
-
-impl From<EntityIdError> for DishError {
-    fn from(err: EntityIdError) -> Self {
-        DishError::IdError(err)
-    }
-}
-
-impl From<NameError> for DishError {
-    fn from(err: NameError) -> Self {
-        DishError::NameError(err)
-    }
-}
-
-impl From<FloatValueError> for DishError {
-    fn from(err: FloatValueError) -> Self {
-        DishError::FloatError(err)
-    }
-}
-
-impl From<RecordLifetimeError> for DishError {
-    fn from(err: RecordLifetimeError) -> Self {
-        DishError::RecordLifetimeError(err)
-    }
+    #[error("Dish ID error: {0}")]
+    IdError(#[from] EntityIdError),
+    #[error("Dish text field error: {0}")]
+    NameError(#[from] NameError),
+    #[error("Dish numeric value error: {0}")]
+    FloatError(#[from] FloatValueError),
+    #[error("Dish lifetime error: {0}")]
+    RecordLifetimeError(#[from] RecordLifetimeError),
 }
 
 pub struct Dish {

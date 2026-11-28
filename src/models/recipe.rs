@@ -1,4 +1,3 @@
-use std::fmt;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -8,49 +7,16 @@ use super::value_objects::{
     RecordLifetime, RecordLifetimeError,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RecipeError {
-    IdError(EntityIdError),
-    IntError(IntValueError),
-    NameError(NameError),
-    RecordLifetimeError(RecordLifetimeError),
-}
-
-impl fmt::Display for RecipeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            RecipeError::IdError(e) => write!(f, "Recipe ID error: {}", e),
-            RecipeError::IntError(e) => write!(f, "Recipe numeric value error: {}", e),
-            RecipeError::NameError(e) => write!(f, "Recipe technology error: {}", e),
-            RecipeError::RecordLifetimeError(e) => write!(f, "Recipe lifetime error: {}", e),
-        }
-    }
-}
-
-impl std::error::Error for RecipeError {}
-
-impl From<EntityIdError> for RecipeError {
-    fn from(err: EntityIdError) -> Self {
-        RecipeError::IdError(err)
-    }
-}
-
-impl From<IntValueError> for RecipeError {
-    fn from(err: IntValueError) -> Self {
-        RecipeError::IntError(err)
-    }
-}
-
-impl From<NameError> for RecipeError {
-    fn from(err: NameError) -> Self {
-        RecipeError::NameError(err)
-    }
-}
-
-impl From<RecordLifetimeError> for RecipeError {
-    fn from(err: RecordLifetimeError) -> Self {
-        RecipeError::RecordLifetimeError(err)
-    }
+    #[error("Recipe ID error: {0}")]
+    IdError(#[from] EntityIdError),
+    #[error("Recipe numeric value error: {0}")]
+    IntError(#[from] IntValueError),
+    #[error("Recipe technology error: {0}")]
+    NameError(#[from] NameError),
+    #[error("Recipe lifetime error: {0}")]
+    RecordLifetimeError(#[from] RecordLifetimeError),
 }
 
 pub struct Recipe {

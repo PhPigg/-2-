@@ -13,6 +13,7 @@ async-sqlite = { version = "0.6.0", features = ["array", "backup", "blob", "bund
 async-lock = "3.4.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+thiserror = "2"
 
 [dependencies.rusqlite]
 version = "0.40.2"

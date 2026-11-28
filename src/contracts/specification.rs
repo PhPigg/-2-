@@ -1,73 +1,97 @@
-use async_sqlite::rusqlite::types::{ToSql, ToSqlOutput, Value, ValueRef};
-
 use crate::models::value_objects::{EntityId, Name};
 
-pub trait SqlSpecification {
-    fn to_sql_where(&self) -> (String, Vec<Value>);
+pub struct ProductSpecification {
+    pub id: Option<EntityId>,
+    pub name: Option<Name>,
 }
 
-fn to_sql_value<T: ToSql>(val: &T) -> Value {
-    match val.to_sql().expect("SQL conversion error") {
-        ToSqlOutput::Owned(v) => v,
-        ToSqlOutput::Borrowed(v) => match v {
-            ValueRef::Null => Value::Null,
-            ValueRef::Integer(i) => Value::Integer(i),
-            ValueRef::Real(f) => Value::Real(f),
-            ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
-            ValueRef::Blob(b) => Value::Blob(b.to_vec()),
-        },
-        _ => Value::Null,
+impl ProductSpecification {
+    pub fn new() -> Self {
+        Self {
+            id: None,
+            name: None,
+        }
+    }
+
+    pub fn with_id(mut self, id: EntityId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    pub fn with_name(mut self, name: Name) -> Self {
+        self.name = Some(name);
+        self
     }
 }
 
-pub struct ProductByNameSpec {
-    pub name: Name,
+pub struct DishSpecification {
+    pub id: Option<EntityId>,
+    pub name: Option<Name>,
 }
 
-impl SqlSpecification for ProductByNameSpec {
-    fn to_sql_where(&self) -> (String, Vec<Value>) {
-        (
-            "name = ?1 AND deleted_at IS NULL".to_string(),
-            vec![to_sql_value(&self.name)],
-        )
+impl DishSpecification {
+    pub fn new() -> Self {
+        Self {
+            id: None,
+            name: None,
+        }
+    }
+
+    pub fn with_id(mut self, id: EntityId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    pub fn with_name(mut self, name: Name) -> Self {
+        self.name = Some(name);
+        self
     }
 }
 
-pub struct DishByNameSpec {
-    pub name: Name,
+pub struct RecipeSpecification {
+    pub id: Option<EntityId>,
+    pub dish_id: Option<EntityId>,
 }
 
-impl SqlSpecification for DishByNameSpec {
-    fn to_sql_where(&self) -> (String, Vec<Value>) {
-        (
-            "name = ?1 AND deleted_at IS NULL".to_string(),
-            vec![to_sql_value(&self.name)],
-        )
+impl RecipeSpecification {
+    pub fn new() -> Self {
+        Self {
+            id: None,
+            dish_id: None,
+        }
+    }
+
+    pub fn with_id(mut self, id: EntityId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    pub fn with_dish_id(mut self, dish_id: EntityId) -> Self {
+        self.dish_id = Some(dish_id);
+        self
     }
 }
 
-pub struct RecipeByDishIdSpec {
-    pub dish_id: EntityId,
+pub struct CookingSpecification {
+    pub id: Option<EntityId>,
+    pub dish_id: Option<EntityId>,
 }
 
-impl SqlSpecification for RecipeByDishIdSpec {
-    fn to_sql_where(&self) -> (String, Vec<Value>) {
-        (
-            "dish_id = ?1 AND deleted_at IS NULL".to_string(),
-            vec![to_sql_value(&self.dish_id)],
-        )
+impl CookingSpecification {
+    pub fn new() -> Self {
+        Self {
+            id: None,
+            dish_id: None,
+        }
     }
-}
 
-pub struct CookingByDishIdSpec {
-    pub dish_id: EntityId,
-}
+    pub fn with_id(mut self, id: EntityId) -> Self {
+        self.id = Some(id);
+        self
+    }
 
-impl SqlSpecification for CookingByDishIdSpec {
-    fn to_sql_where(&self) -> (String, Vec<Value>) {
-        (
-            "dish_id = ?1 AND deleted_at IS NULL".to_string(),
-            vec![to_sql_value(&self.dish_id)],
-        )
+    pub fn with_dish_id(mut self, dish_id: EntityId) -> Self {
+        self.dish_id = Some(dish_id);
+        self
     }
 }

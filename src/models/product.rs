@@ -1,4 +1,3 @@
-use std::fmt;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -7,49 +6,16 @@ use super::value_objects::{
     RecordLifetime, RecordLifetimeError,
 };
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ProductError {
-    IdError(EntityIdError),
-    NameError(NameError),
-    FloatError(FloatValueError),
-    RecordLifetimeError(RecordLifetimeError),
-}
-
-impl fmt::Display for ProductError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ProductError::IdError(e) => write!(f, "Product ID error: {}", e),
-            ProductError::NameError(e) => write!(f, "Product name error: {}", e),
-            ProductError::FloatError(e) => write!(f, "Product numeric value error: {}", e),
-            ProductError::RecordLifetimeError(e) => write!(f, "Product lifetime error: {}", e),
-        }
-    }
-}
-
-impl std::error::Error for ProductError {}
-
-impl From<EntityIdError> for ProductError {
-    fn from(err: EntityIdError) -> Self {
-        ProductError::IdError(err)
-    }
-}
-
-impl From<NameError> for ProductError {
-    fn from(err: NameError) -> Self {
-        ProductError::NameError(err)
-    }
-}
-
-impl From<FloatValueError> for ProductError {
-    fn from(err: FloatValueError) -> Self {
-        ProductError::FloatError(err)
-    }
-}
-
-impl From<RecordLifetimeError> for ProductError {
-    fn from(err: RecordLifetimeError) -> Self {
-        ProductError::RecordLifetimeError(err)
-    }
+    #[error("Product ID error: {0}")]
+    IdError(#[from] EntityIdError),
+    #[error("Product name error: {0}")]
+    NameError(#[from] NameError),
+    #[error("Product numeric value error: {0}")]
+    FloatError(#[from] FloatValueError),
+    #[error("Product lifetime error: {0}")]
+    RecordLifetimeError(#[from] RecordLifetimeError),
 }
 
 pub struct Product {

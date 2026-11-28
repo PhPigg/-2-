@@ -1,61 +1,58 @@
-use std::path::PathBuf;
+use std::sync::Arc;
 
-use async_sqlite::rusqlite::{
-    params_from_iter,
-    types::{ToSql, ToSqlOutput, Value, ValueRef},
-};
-use async_sqlite::{JournalMode, Pool, PoolBuilder};
+use async_sqlite::Pool;
+use async_sqlite::rusqlite::{self, OptionalExtension, params_from_iter, types::Value};
+use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
+use crate::contracts::DatabaseError;
+use crate::contracts::StorageResult;
 use crate::contracts::cooking_contract::CookingsStorage;
-use crate::contracts::specification::SqlSpecification;
+use crate::contracts::specification::CookingSpecification;
+use crate::contracts_impl::converter::{parse_offset_datetime, parse_optional_offset_datetime};
 use crate::models::cooking::Cooking;
 use crate::models::value_objects::{EntityId, PositiveInt, RecordLifetime};
 
 pub struct CookingsSqliteStorage {
-    connection: Pool,
+    connection: Arc<Pool>,
 }
 
 impl CookingsSqliteStorage {
-    pub async fn new(database_url: &str) -> Self {
-        let path_buf: PathBuf = PathBuf::from(database_url);
-        let builder: PoolBuilder = PoolBuilder::new()
-            .path(path_buf)
-            .journal_mode(JournalMode::Wal)
-            .num_conns(10);
-        let connection: Pool = builder.open().await.expect("Database creation error");
+    pub fn new(connection: Arc<Pool>) -> Self {
         Self { connection }
     }
 }
 
-fn to_sql_value<T: ToSql>(val: &T) -> Value {
-    match val.to_sql().expect("SQL conversion error") {
-        ToSqlOutput::Owned(v) => v,
-        ToSqlOutput::Borrowed(v) => match v {
-            ValueRef::Null => Value::Null,
-            ValueRef::Integer(i) => Value::Integer(i),
-            ValueRef::Real(f) => Value::Real(f),
-            ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
-            ValueRef::Blob(b) => Value::Blob(b.to_vec()),
-        },
-        _ => Value::Null,
-    }
-}
-
 impl CookingsStorage for CookingsSqliteStorage {
-    async fn add(&self, cooking: Cooking) -> Result<(), Box<dyn std::error::Error>> {
+    async fn add(&self, cooking: Cooking) -> StorageResult<()> {
         const QUERY: &str = "
             INSERT INTO cookings (id, dish_id, portions, cooked_at, created_at, deleted_at)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
         ";
 
+        let cooked_at = cooking
+            .cooked_at
+            .format(&Rfc3339)
+            .map_err(|_| DatabaseError::EntryMappingError)?;
+        let created_at = cooking
+            .record_lifetime
+            .created_at
+            .format(&Rfc3339)
+            .map_err(|_| DatabaseError::EntryMappingError)?;
+        let deleted_at = cooking
+            .record_lifetime
+            .deleted_at
+            .map(|date| date.format(&Rfc3339))
+            .transpose()
+            .map_err(|_| DatabaseError::EntryMappingError)?;
+
         let parameters: Vec<Value> = vec![
-            to_sql_value(&cooking.id),
-            to_sql_value(&cooking.dish_id),
-            to_sql_value(&cooking.portions),
-            crate::utils::fmt(cooking.cooked_at).into(),
-            crate::utils::fmt(cooking.record_lifetime.created_at).into(),
-            crate::utils::fmt_opt(cooking.record_lifetime.deleted_at).into(),
+            cooking.id.into(),
+            cooking.dish_id.into(),
+            cooking.portions.into(),
+            cooked_at.into(),
+            created_at.into(),
+            deleted_at.into(),
         ];
 
         self.connection
@@ -63,132 +60,101 @@ impl CookingsStorage for CookingsSqliteStorage {
                 connection.execute(QUERY, params_from_iter(parameters))?;
                 Ok(())
             })
-            .await?;
+            .await
+            .map_err(|_| DatabaseError::ConnectionError)?;
 
         Ok(())
     }
 
-    async fn get(&self, uuid: Uuid) -> Result<Option<Cooking>, Box<dyn std::error::Error>> {
-        const QUERY: &str = "
-            SELECT id, dish_id, portions, cooked_at, created_at, deleted_at
-            FROM cookings
-            WHERE id = ?1
-        ";
+    async fn get(&self, specification: CookingSpecification) -> StorageResult<Option<Cooking>> {
+        let mut filters: Vec<&str> = Vec::new();
+        let mut parameters: Vec<Value> = Vec::new();
 
-        let parameters: Vec<Value> = vec![uuid.into()];
+        if let Some(id) = specification.id {
+            filters.push("id = ?");
+            parameters.push(id.into());
+        }
 
-        let row = self
-            .connection
-            .conn(move |connection| {
-                let result = connection.query_row(QUERY, params_from_iter(parameters), |row| {
-                    let id: EntityId = row.get(0)?;
-                    let dish_id: EntityId = row.get(1)?;
-                    let portions: PositiveInt = row.get(2)?;
-                    let cooked_at: String = row.get(3)?;
-                    let created_at: String = row.get(4)?;
-                    let deleted_at: Option<String> = row.get(5)?;
+        if let Some(dish_id) = specification.dish_id {
+            filters.push("dish_id = ?");
+            parameters.push(dish_id.into());
+        }
 
-                    Ok((id, dish_id, portions, cooked_at, created_at, deleted_at))
-                });
-
-                match result {
-                    Ok(tuple) => Ok(Some(tuple)),
-                    Err(async_sqlite::rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-                    Err(e) => Err(e),
-                }
-            })
-            .await?;
-
-        let Some((id, dish_id, portions, cooked_at, created_at, deleted_at)) = row else {
+        if filters.is_empty() {
             return Ok(None);
-        };
+        }
 
-        let record_lifetime = RecordLifetime::create(
-            crate::utils::parse(&created_at)?,
-            None,
-            crate::utils::parse_opt(deleted_at)?,
-        )?;
-
-        Ok(Some(Cooking {
-            id,
-            dish_id,
-            portions,
-            cooked_at: crate::utils::parse(&cooked_at)?,
-            record_lifetime,
-        }))
-    }
-
-    async fn find_by_spec<S: SqlSpecification>(
-        &self,
-        spec: &S,
-    ) -> Result<Vec<Cooking>, Box<dyn std::error::Error>> {
-        let (where_clause, parameters) = spec.to_sql_where();
         let query = format!(
             "SELECT id, dish_id, portions, cooked_at, created_at, deleted_at
              FROM cookings
-             WHERE {}",
-            where_clause
+             WHERE deleted_at IS NULL AND {}",
+            filters.join(" AND ")
         );
 
-        let rows = self
+        let result = self
             .connection
             .conn(move |connection| {
-                let mut stmt = connection.prepare(&query)?;
-                let mapped = stmt.query_map(params_from_iter(parameters), |row| {
-                    Ok((
-                        row.get::<_, EntityId>(0)?,
-                        row.get::<_, EntityId>(1)?,
-                        row.get::<_, PositiveInt>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
-                        row.get::<_, Option<String>>(5)?,
-                    ))
-                })?;
+                let mut statement = connection.prepare(&query)?;
+                statement
+                    .query_row(params_from_iter(parameters), |row| {
+                        let id: EntityId = row.get(0)?;
+                        let dish_id: EntityId = row.get(1)?;
+                        let portions: PositiveInt = row.get(2)?;
+                        let cooked_at = parse_offset_datetime(row, 3)?;
+                        let created_at = parse_offset_datetime(row, 4)?;
+                        let deleted_at = parse_optional_offset_datetime(row, 5)?;
 
-                let mut items = Vec::new();
-                for item in mapped {
-                    items.push(item?);
-                }
-                Ok(items)
+                        let record_lifetime =
+                            RecordLifetime::create(created_at, None, deleted_at).map_err(
+                                |error| {
+                                    rusqlite::Error::FromSqlConversionFailure(
+                                        4,
+                                        rusqlite::types::Type::Text,
+                                        Box::new(error),
+                                    )
+                                },
+                            )?;
+
+                        Ok(Cooking {
+                            id,
+                            dish_id,
+                            portions,
+                            cooked_at,
+                            record_lifetime,
+                        })
+                    })
+                    .optional()
             })
-            .await?;
+            .await
+            .map_err(|err| match err {
+                async_sqlite::Error::Rusqlite(rusqlite::Error::FromSqlConversionFailure(..)) => {
+                    DatabaseError::EntryMappingError
+                }
+                _ => DatabaseError::ConnectionError,
+            })?;
 
-        let mut cookings = Vec::with_capacity(rows.len());
-        for (id, dish_id, portions, cooked_at, created_at, deleted_at) in rows {
-            let record_lifetime = RecordLifetime::create(
-                crate::utils::parse(&created_at)?,
-                None,
-                crate::utils::parse_opt(deleted_at)?,
-            )?;
-
-            cookings.push(Cooking {
-                id,
-                dish_id,
-                portions,
-                cooked_at: crate::utils::parse(&cooked_at)?,
-                record_lifetime,
-            });
-        }
-
-        Ok(cookings)
+        Ok(result)
     }
 
-    async fn remove(&self, uuid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+    async fn remove(&self, uuid: Uuid) -> StorageResult<()> {
         const QUERY: &str = "DELETE FROM cookings WHERE id = ?1";
 
         let parameters: Vec<Value> = vec![uuid.into()];
 
-        self.connection
-            .conn(move |connection| {
-                connection.execute(QUERY, params_from_iter(parameters))?;
-                Ok(())
-            })
-            .await?;
+        let affected = self
+            .connection
+            .conn(move |connection| connection.execute(QUERY, params_from_iter(parameters)))
+            .await
+            .map_err(|_| DatabaseError::ConnectionError)?;
+
+        if affected == 0 {
+            return Err(DatabaseError::NoChangedEntriesError);
+        }
 
         Ok(())
     }
 
-    async fn update(&self, cooking: &Cooking) -> Result<(), Box<dyn std::error::Error>> {
+    async fn update(&self, cooking: &Cooking) -> StorageResult<()> {
         const QUERY: &str = "
             UPDATE cookings
             SET dish_id = ?1, portions = ?2, cooked_at = ?3,
@@ -196,21 +162,40 @@ impl CookingsStorage for CookingsSqliteStorage {
             WHERE id = ?6
         ";
 
+        let cooked_at = cooking
+            .cooked_at
+            .format(&Rfc3339)
+            .map_err(|_| DatabaseError::EntryMappingError)?;
+        let created_at = cooking
+            .record_lifetime
+            .created_at
+            .format(&Rfc3339)
+            .map_err(|_| DatabaseError::EntryMappingError)?;
+        let deleted_at = cooking
+            .record_lifetime
+            .deleted_at
+            .map(|date| date.format(&Rfc3339))
+            .transpose()
+            .map_err(|_| DatabaseError::EntryMappingError)?;
+
         let parameters: Vec<Value> = vec![
-            to_sql_value(&cooking.dish_id),
-            to_sql_value(&cooking.portions),
-            crate::utils::fmt(cooking.cooked_at).into(),
-            crate::utils::fmt(cooking.record_lifetime.created_at).into(),
-            crate::utils::fmt_opt(cooking.record_lifetime.deleted_at).into(),
-            to_sql_value(&cooking.id),
+            cooking.dish_id.into(),
+            cooking.portions.into(),
+            cooked_at.into(),
+            created_at.into(),
+            deleted_at.into(),
+            cooking.id.into(),
         ];
 
-        self.connection
-            .conn(move |connection| {
-                connection.execute(QUERY, params_from_iter(parameters))?;
-                Ok(())
-            })
-            .await?;
+        let affected = self
+            .connection
+            .conn(move |connection| connection.execute(QUERY, params_from_iter(parameters)))
+            .await
+            .map_err(|_| DatabaseError::ConnectionError)?;
+
+        if affected == 0 {
+            return Err(DatabaseError::NoChangedEntriesError);
+        }
 
         Ok(())
     }
