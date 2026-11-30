@@ -45,7 +45,7 @@
   font-weight: 600;
 }
 
-.table td:first-child {
+.table td:nth-child(2) {
   overflow-wrap: anywhere;
 }
 
@@ -53,6 +53,82 @@
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.selectionToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.selectionCounter {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.table .selectionColumn {
+  width: 64px;
+  text-align: center;
+}
+
+.selectionControl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
+}
+
+.selectionControl input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #12664f;
+  cursor: pointer;
+}
+
+.selectionControl input:focus-visible {
+  outline: 3px solid #12664f;
+  outline-offset: 3px;
+}
+
+.table tr[data-selected="true"] td {
+  background: #e8f3ed;
+}
+
+.dangerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: #a12636;
+  color: #ffffff;
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.dangerButton:hover:not(:disabled) {
+  background: #861f2c;
+}
+
+.dangerButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.selectionToolbar button:focus-visible {
+  outline: 3px solid #12664f;
+  outline-offset: 3px;
 }
 
 .form {

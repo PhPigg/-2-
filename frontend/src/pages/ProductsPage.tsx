@@ -82,6 +82,31 @@ export function ProductsPage(): JSX.Element {
   const [editErrors, setEditErrors] = createSignal<FormErrors>({});
   let editButtonId = "";
 
+  const [selectedIds, setSelectedIds] = createSignal<string[]>([]);
+
+  function toggleSelection(id: string, checked: boolean): void {
+    setSelectedIds((currentIds) =>
+      checked
+        ? currentIds.includes(id)
+          ? currentIds
+          : [...currentIds, id]
+        : currentIds.filter((selectedId) => selectedId !== id)
+    );
+  }
+
+  function deleteSelected(): void {
+    const idsToDelete = selectedIds();
+    if (idsToDelete.length === 0) {
+      return;
+    }
+
+    setProducts((currentProducts) =>
+      currentProducts.filter((product) => !idsToDelete.includes(product.id))
+    );
+    setSelectedIds([]);
+    setFeedback(`Удалено записей: ${idsToDelete.length}.`);
+  }
+
   function addProduct(event: SubmitEvent): void {
     event.preventDefault();
     setFeedback("");
@@ -249,11 +274,28 @@ export function ProductsPage(): JSX.Element {
         </p>
       </form>
 
+      <div class={styles.selectionToolbar}>
+        <p class={styles.selectionCounter} aria-live="polite">
+          Выбрано записей: {selectedIds().length}
+        </p>
+        <button
+          id="delete-selected"
+          type="button"
+          class={styles.dangerButton}
+          disabled={selectedIds().length === 0}
+          onClick={deleteSelected}
+        >
+          <FiTrash2 size={18} aria-hidden="true" />
+          Удалить выбранные
+        </button>
+      </div>
+
       <Show when={products().length > 0} fallback={<p>Продуктов пока нет.</p>}>
         <div class={styles.tableScroll}>
           <table class={styles.table} aria-label="Список продуктов">
             <thead>
               <tr>
+                <th scope="col" class={styles.selectionColumn}>Выбор</th>
                 <th scope="col">Название</th>
                 <th scope="col" class={styles.amount}>Количество</th>
                 <th scope="col">Создано</th>
@@ -265,7 +307,19 @@ export function ProductsPage(): JSX.Element {
             <tbody>
               <For each={products()}>
                 {(product) => (
-                  <tr>
+                  <tr data-selected={selectedIds().includes(product.id)}>
+                    <td class={styles.selectionColumn}>
+                      <label class={styles.selectionControl}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds().includes(product.id)}
+                          onChange={(event) =>
+                            toggleSelection(product.id, event.currentTarget.checked)
+                          }
+                          aria-label={`Выбрать продукт: ${product.name}`}
+                        />
+                      </label>
+                    </td>
                     <td>{product.name}</td>
                     <td class={styles.amount}>
                       {product.quantity} {product.unit}
@@ -284,15 +338,6 @@ export function ProductsPage(): JSX.Element {
                           title="Редактировать продукт"
                         >
                           <FiEdit2 size={18} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          class={styles.iconButton}
-                          disabled
-                          aria-label={`Удалить продукт: ${product.name}`}
-                          title="Удаление недоступно"
-                        >
-                          <FiTrash2 size={18} aria-hidden="true" />
                         </button>
                       </div>
                     </td>
