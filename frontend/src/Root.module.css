@@ -1,0 +1,39 @@
+@import "./colors.css";
+
+.appContainer {
+  min-height: 100vh;
+  display: grid;
+  grid-template-areas:
+    "header header header header"
+    "aside main main main"
+    "footer footer footer footer";
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: 240px 1fr 1fr 1fr;
+  background-color: var(--background-color);
+}
+
+.header {
+  grid-area: header;
+  background-color: var(--primary-color);
+  border-bottom: 1px solid var(--secondary-color);
+  padding: 16px;
+}
+
+.aside {
+  grid-area: aside;
+  background-color: var(--primary-color);
+  border-right: 1px solid var(--secondary-color);
+  padding: 16px;
+}
+
+.main {
+  grid-area: main;
+  padding: 20px;
+}
+
+.footer {
+  grid-area: footer;
+  background-color: var(--primary-color);
+  border-top: 1px solid var(--secondary-color);
+  padding: 16px;
+}
