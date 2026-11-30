@@ -1,5 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
-import { Dialog } from "@kobalte/core/dialog";
+import { AlertDialog } from "@kobalte/core/alert-dialog";
+import { Content as DialogContent, Dialog } from "@kobalte/core/dialog";
 import { FiEdit2, FiPlus, FiSave, FiTrash2, FiX } from "solid-icons/fi";
 import styles from "./ProductsPage.module.css";
 
@@ -83,6 +84,7 @@ export function ProductsPage(): JSX.Element {
   let editButtonId = "";
 
   const [selectedIds, setSelectedIds] = createSignal<string[]>([]);
+  const [productsToDelete, setProductsToDelete] = createSignal<Product[]>([]);
 
   function toggleSelection(id: string, checked: boolean): void {
     setSelectedIds((currentIds) =>
@@ -94,17 +96,37 @@ export function ProductsPage(): JSX.Element {
     );
   }
 
-  function deleteSelected(): void {
-    const idsToDelete = selectedIds();
-    if (idsToDelete.length === 0) {
+  function requestDeletion(): void {
+    const selectedProducts = products().filter((product) =>
+      selectedIds().includes(product.id)
+    );
+    if (selectedProducts.length === 0) {
       return;
     }
 
+    setFeedback("");
+    setProductsToDelete(selectedProducts);
+  }
+
+  function cancelDeletion(): void {
+    setProductsToDelete([]);
+  }
+
+  function confirmDeletion(): void {
+    const pendingProducts = productsToDelete();
+    if (pendingProducts.length === 0) {
+      return;
+    }
+
+    const idsToDelete = pendingProducts.map((product) => product.id);
     setProducts((currentProducts) =>
       currentProducts.filter((product) => !idsToDelete.includes(product.id))
     );
-    setSelectedIds([]);
-    setFeedback(`Удалено записей: ${idsToDelete.length}.`);
+    setSelectedIds((currentIds) =>
+      currentIds.filter((id) => !idsToDelete.includes(id))
+    );
+    setFeedback(`Удалено записей: ${pendingProducts.length}.`);
+    setProductsToDelete([]);
   }
 
   function addProduct(event: SubmitEvent): void {
@@ -283,7 +305,7 @@ export function ProductsPage(): JSX.Element {
           type="button"
           class={styles.dangerButton}
           disabled={selectedIds().length === 0}
-          onClick={deleteSelected}
+          onClick={requestDeletion}
         >
           <FiTrash2 size={18} aria-hidden="true" />
           Удалить выбранные
@@ -360,7 +382,7 @@ export function ProductsPage(): JSX.Element {
         <Dialog.Portal>
           <Dialog.Overlay class={styles.dialogOverlay} />
           <div class={styles.dialogPositioner}>
-            <Dialog.Content
+            <DialogContent
               class={styles.dialogContent}
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
@@ -443,10 +465,70 @@ export function ProductsPage(): JSX.Element {
                   </button>
                 </div>
               </form>
-            </Dialog.Content>
+            </DialogContent>
           </div>
         </Dialog.Portal>
       </Dialog>
+
+      <AlertDialog
+        open={productsToDelete().length > 0}
+        onOpenChange={(open) => {
+          if (!open) {
+            cancelDeletion();
+          }
+        }}
+      >
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay class={styles.confirmationOverlay} />
+          <div class={styles.confirmationPositioner}>
+            <AlertDialog.Content
+              class={styles.confirmationContent}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                document.getElementById("cancel-deletion")?.focus();
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                const target =
+                  selectedIds().length > 0
+                    ? document.getElementById("delete-selected")
+                    : document.getElementById("product-name");
+                target?.focus();
+              }}
+              onPointerDownOutside={(event) => event.preventDefault()}
+            >
+              <AlertDialog.Title class={styles.confirmationTitle}>
+                Подтверждение удаления
+              </AlertDialog.Title>
+              <AlertDialog.Description class={styles.confirmationDescription}>
+                Удалить выбранные записи ({productsToDelete().length}) из списка? Это действие нельзя отменить.
+              </AlertDialog.Description>
+              <ul class={styles.confirmationList}>
+                <For each={productsToDelete()}>
+                  {(product) => <li>{product.name}</li>}
+                </For>
+              </ul>
+              <div class={styles.confirmationActions}>
+                <AlertDialog.CloseButton
+                  id="cancel-deletion"
+                  class={styles.secondaryButton}
+                  aria-label="Отменить"
+                >
+                  Отменить
+                </AlertDialog.CloseButton>
+                <button
+                  type="button"
+                  class={styles.dangerButton}
+                  onClick={confirmDeletion}
+                >
+                  <FiTrash2 size={18} aria-hidden="true" />
+                  Подтвердить
+                </button>
+              </div>
+            </AlertDialog.Content>
+          </div>
+        </AlertDialog.Portal>
+      </AlertDialog>
     </section>
   );
 }
