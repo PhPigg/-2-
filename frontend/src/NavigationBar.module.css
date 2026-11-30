@@ -1,0 +1,38 @@
+.navigationBar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.navigationMenuLabel {
+  font-size: 1.25rem;
+  margin: 0 0 8px 0;
+  padding-inline: 12px;
+  user-select: none;
+}
+
+.navigationButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background-color: color-mix(in srgb, var(--secondary-color), black 5%);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+
+  &:hover {
+    background-color: color-mix(in srgb, var(--secondary-color), white 25%);
+  }
+
+  a {
+    flex: 1;
+    text-align: left;
+    margin-left: 10px;
+    font-size: 1rem;
+    text-decoration: none;
+    color: inherit;
+    user-select: none;
+  }
+}
