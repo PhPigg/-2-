@@ -17,6 +17,7 @@
     "vite-plugin-solid": "^2.11.8"
   },
   "dependencies": {
+    "@kobalte/core": "^0.13.15",
     "@solidjs/router": "^0.14.10",
     "solid-icons": "^2.0.0",
     "solid-js": "^1.9.5"

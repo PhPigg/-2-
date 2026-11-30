@@ -1,5 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
-import { FiEdit2, FiPlus, FiTrash2 } from "solid-icons/fi";
+import { Dialog } from "@kobalte/core/dialog";
+import { FiEdit2, FiPlus, FiSave, FiTrash2, FiX } from "solid-icons/fi";
 import styles from "./ProductsPage.module.css";
 
 interface Product {
@@ -53,7 +54,6 @@ const dateFormatter = new Intl.DateTimeFormat("ru-RU", {
   day: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
-  timeZone: "UTC",
 });
 
 function formatDate(value: string | null | undefined): string {
@@ -75,6 +75,12 @@ export function ProductsPage(): JSX.Element {
   const [productQuantity, setProductQuantity] = createSignal("");
   const [feedback, setFeedback] = createSignal("");
   const [errors, setErrors] = createSignal<FormErrors>({});
+
+  const [editingId, setEditingId] = createSignal<string | null>(null);
+  const [editName, setEditName] = createSignal("");
+  const [editQuantity, setEditQuantity] = createSignal("");
+  const [editErrors, setEditErrors] = createSignal<FormErrors>({});
+  let editButtonId = "";
 
   function addProduct(event: SubmitEvent): void {
     event.preventDefault();
@@ -115,6 +121,62 @@ export function ProductsPage(): JSX.Element {
     setProductName("");
     setProductQuantity("");
     setFeedback("Продукт добавлен.");
+  }
+
+  function startEditing(product: Product): void {
+    editButtonId = `edit-product-${product.id}`;
+    setEditName(product.name);
+    setEditQuantity(String(product.quantity));
+    setEditErrors({});
+    setFeedback("");
+    setEditingId(product.id);
+  }
+
+  function closeEditor(): void {
+    setEditingId(null);
+    setEditName("");
+    setEditQuantity("");
+    setEditErrors({});
+  }
+
+  function saveProduct(event: SubmitEvent): void {
+    event.preventDefault();
+
+    const id = editingId();
+    if (id === null) {
+      return;
+    }
+
+    const name = editName().trim();
+    const quantityText = editQuantity().trim();
+    const quantity = Number(quantityText);
+    const nextErrors: FormErrors = {};
+
+    if (name.length < 3 || name.length > 256) {
+      nextErrors.name = "Название должно содержать от 3 до 256 символов.";
+    }
+
+    if (quantityText === "") {
+      nextErrors.quantity = "Укажите количество продукта.";
+    } else if (!Number.isFinite(quantity) || quantity < 0) {
+      nextErrors.quantity = "Количество должно быть числом не меньше нуля.";
+    }
+
+    setEditErrors(nextErrors);
+
+    if (nextErrors.name || nextErrors.quantity) {
+      return;
+    }
+
+    setProducts((currentProducts) =>
+      currentProducts.map((product) =>
+        product.id === id
+          ? { ...product, name, quantity, updated_at: new Date().toISOString() }
+          : product
+      )
+    );
+    setFeedback("Изменения сохранены.");
+    closeEditor();
   }
 
   return (
@@ -194,9 +256,9 @@ export function ProductsPage(): JSX.Element {
               <tr>
                 <th scope="col">Название</th>
                 <th scope="col" class={styles.amount}>Количество</th>
-                <th scope="col">Создано (UTC)</th>
-                <th scope="col">Обновлено (UTC)</th>
-                <th scope="col">Удалено (UTC)</th>
+                <th scope="col">Создано</th>
+                <th scope="col">Обновлено</th>
+                <th scope="col">Удалено</th>
                 <th scope="col" class={styles.actionsHeading}>Действия</th>
               </tr>
             </thead>
@@ -214,11 +276,12 @@ export function ProductsPage(): JSX.Element {
                     <td>
                       <div class={styles.rowActions}>
                         <button
+                          id={`edit-product-${product.id}`}
                           type="button"
                           class={styles.iconButton}
-                          disabled
+                          onClick={() => startEditing(product)}
                           aria-label={`Изменить продукт: ${product.name}`}
-                          title="Редактирование недоступно"
+                          title="Редактировать продукт"
                         >
                           <FiEdit2 size={18} aria-hidden="true" />
                         </button>
@@ -240,6 +303,105 @@ export function ProductsPage(): JSX.Element {
           </table>
         </div>
       </Show>
+
+      <Dialog
+        open={editingId() !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeEditor();
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay class={styles.dialogOverlay} />
+          <div class={styles.dialogPositioner}>
+            <Dialog.Content
+              class={styles.dialogContent}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                document.getElementById("edit-product-name")?.focus();
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                document.getElementById(editButtonId)?.focus();
+              }}
+              onPointerDownOutside={(event) => event.preventDefault()}
+            >
+              <div class={styles.dialogHeader}>
+                <Dialog.Title class={styles.dialogTitle}>
+                  Редактирование продукта
+                </Dialog.Title>
+                <Dialog.CloseButton
+                  class={styles.dialogClose}
+                  aria-label="Закрыть окно редактирования"
+                  title="Закрыть"
+                >
+                  <FiX size={20} aria-hidden="true" />
+                </Dialog.CloseButton>
+              </div>
+
+              <form onSubmit={saveProduct} noValidate>
+                <div class={styles.editFields}>
+                  <div class={styles.field}>
+                    <label for="edit-product-name">Название</label>
+                    <input
+                      id="edit-product-name"
+                      name="name"
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={256}
+                      value={editName()}
+                      aria-invalid={Boolean(editErrors().name)}
+                      aria-describedby={editErrors().name ? "edit-name-error" : undefined}
+                      onInput={(event) => setEditName(event.currentTarget.value)}
+                    />
+                    <Show when={editErrors().name}>
+                      <p id="edit-name-error" class={styles.error} role="alert">
+                        {editErrors().name}
+                      </p>
+                    </Show>
+                  </div>
+
+                  <div class={styles.field}>
+                    <label for="edit-product-quantity">Количество, г</label>
+                    <input
+                      id="edit-product-quantity"
+                      name="quantity"
+                      type="number"
+                      required
+                      min="0"
+                      step="any"
+                      value={editQuantity()}
+                      aria-invalid={Boolean(editErrors().quantity)}
+                      aria-describedby={editErrors().quantity ? "edit-quantity-error" : undefined}
+                      onInput={(event) => setEditQuantity(event.currentTarget.value)}
+                    />
+                    <Show when={editErrors().quantity}>
+                      <p id="edit-quantity-error" class={styles.error} role="alert">
+                        {editErrors().quantity}
+                      </p>
+                    </Show>
+                  </div>
+                </div>
+
+                <div class={styles.dialogActions}>
+                  <Dialog.CloseButton
+                    class={styles.secondaryButton}
+                    aria-label="Отмена"
+                  >
+                    Отмена
+                  </Dialog.CloseButton>
+                  <button type="submit" class={styles.primaryButton}>
+                    <FiSave size={18} aria-hidden="true" />
+                    Сохранить изменения
+                  </button>
+                </div>
+              </form>
+            </Dialog.Content>
+          </div>
+        </Dialog.Portal>
+      </Dialog>
     </section>
   );
 }
