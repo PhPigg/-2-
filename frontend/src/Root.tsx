@@ -15,22 +15,22 @@ export default function Root(props: RouteSectionProps): JSX.Element {
         <div>
           <h2 class={navbarStyles.navigationMenuLabel}>Меню</h2>
         </div>
-        <button class={navbarStyles.navigationButton}>
+        <A href="/dishes" class={navbarStyles.navigationButton}>
           <FiCoffee size={20} />
-          <A href="/dishes">Блюда</A>
-        </button>
-        <button class={navbarStyles.navigationButton}>
+          <span>Блюда</span>
+        </A>
+        <A href="/products" class={navbarStyles.navigationButton}>
           <FiShoppingBag size={20} />
-          <A href="/products">Продукты</A>
-        </button>
-        <button class={navbarStyles.navigationButton}>
+          <span>Продукты</span>
+        </A>
+        <A href="/recipes" class={navbarStyles.navigationButton}>
           <FiBookOpen size={20} />
-          <A href="/recipes">Рецепты</A>
-        </button>
-        <button class={navbarStyles.navigationButton}>
+          <span>Рецепты</span>
+        </A>
+        <A href="/cookings" class={navbarStyles.navigationButton}>
           <FiClock size={20} />
-          <A href="/cookings">Готовка</A>
-        </button>
+          <span>Готовка</span>
+        </A>
       </aside>
       <main class={styles.main}>
         {props.children}
