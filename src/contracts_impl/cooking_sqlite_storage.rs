@@ -136,6 +136,61 @@ impl CookingsStorage for CookingsSqliteStorage {
         Ok(result)
     }
 
+    async fn list(&self) -> StorageResult<Vec<Cooking>> {
+        const QUERY: &str = "
+            SELECT id, dish_id, portions, cooked_at, created_at, deleted_at
+            FROM cookings
+            WHERE deleted_at IS NULL
+            ORDER BY cooked_at DESC
+        ";
+
+        let result = self
+            .connection
+            .conn(move |connection| {
+                let mut statement = connection.prepare(QUERY)?;
+                let rows = statement.query_map([], |row| {
+                    let id: EntityId = row.get(0)?;
+                    let dish_id: EntityId = row.get(1)?;
+                    let portions: PositiveInt = row.get(2)?;
+                    let cooked_at = parse_offset_datetime(row, 3)?;
+                    let created_at = parse_offset_datetime(row, 4)?;
+                    let deleted_at = parse_optional_offset_datetime(row, 5)?;
+
+                    let record_lifetime =
+                        RecordLifetime::create(created_at, None, deleted_at).map_err(|error| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                4,
+                                rusqlite::types::Type::Text,
+                                Box::new(error),
+                            )
+                        })?;
+
+                    Ok(Cooking {
+                        id,
+                        dish_id,
+                        portions,
+                        cooked_at,
+                        record_lifetime,
+                    })
+                })?;
+
+                let mut items = Vec::new();
+                for row in rows {
+                    items.push(row?);
+                }
+                Ok(items)
+            })
+            .await
+            .map_err(|err| match err {
+                async_sqlite::Error::Rusqlite(rusqlite::Error::FromSqlConversionFailure(..)) => {
+                    DatabaseError::EntryMappingError
+                }
+                _ => DatabaseError::ConnectionError,
+            })?;
+
+        Ok(result)
+    }
+
     async fn remove(&self, uuid: Uuid) -> StorageResult<()> {
         const QUERY: &str = "DELETE FROM cookings WHERE id = ?1";
 

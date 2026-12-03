@@ -4,6 +4,10 @@ use serde::Serialize;
 use std::sync::Arc;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::contracts::cooking_contract::CookingsStorage;
+use crate::contracts::dish_contract::DishesStorage;
+use crate::contracts::product_contract::ProductsStorage;
+use crate::contracts::recipe_contract::RecipesStorage;
 use crate::contracts_impl::cooking_sqlite_storage::CookingsSqliteStorage;
 use crate::contracts_impl::dish_sqlite_storage::DishesSqliteStorage;
 use crate::contracts_impl::product_sqlite_storage::ProductsSqliteStorage;
@@ -30,6 +34,22 @@ where
         .format(&Rfc3339)
         .map_err(serde::ser::Error::custom)?;
     serializer.serialize_str(&text)
+}
+
+fn serialize_optional_offset_datetime<S>(
+    value: &Option<OffsetDateTime>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    match value {
+        Some(dt) => {
+            let text = dt.format(&Rfc3339).map_err(serde::ser::Error::custom)?;
+            serializer.serialize_str(&text)
+        }
+        None => serializer.serialize_none(),
+    }
 }
 
 #[derive(Serialize)]
@@ -121,6 +141,159 @@ impl Envelope<()> {
     }
 }
 
+#[derive(Serialize)]
+struct ProductListItem {
+    id: String,
+    name: String,
+    calories_per_100g: f32,
+    weight_grams: f32,
+    price_per_kg: f32,
+    #[serde(serialize_with = "serialize_offset_datetime")]
+    created_at: OffsetDateTime,
+    #[serde(serialize_with = "serialize_optional_offset_datetime")]
+    updated_at: Option<OffsetDateTime>,
+    #[serde(serialize_with = "serialize_optional_offset_datetime")]
+    deleted_at: Option<OffsetDateTime>,
+}
+
+#[derive(Serialize)]
+struct DishListItem {
+    id: String,
+    name: String,
+    kind: String,
+    output_grams: f32,
+    image: Option<String>,
+    #[serde(serialize_with = "serialize_offset_datetime")]
+    created_at: OffsetDateTime,
+    #[serde(serialize_with = "serialize_optional_offset_datetime")]
+    updated_at: Option<OffsetDateTime>,
+    #[serde(serialize_with = "serialize_optional_offset_datetime")]
+    deleted_at: Option<OffsetDateTime>,
+}
+
+#[derive(Serialize)]
+struct RecipeListItem {
+    id: String,
+    dish_id: String,
+    cooking_time_min: i32,
+    technology: String,
+    #[serde(serialize_with = "serialize_offset_datetime")]
+    created_at: OffsetDateTime,
+    #[serde(serialize_with = "serialize_optional_offset_datetime")]
+    updated_at: Option<OffsetDateTime>,
+    #[serde(serialize_with = "serialize_optional_offset_datetime")]
+    deleted_at: Option<OffsetDateTime>,
+}
+
+#[derive(Serialize)]
+struct CookingListItem {
+    id: String,
+    dish_id: String,
+    portions: i32,
+    cooked_at: String,
+    #[serde(serialize_with = "serialize_offset_datetime")]
+    created_at: OffsetDateTime,
+    #[serde(serialize_with = "serialize_optional_offset_datetime")]
+    deleted_at: Option<OffsetDateTime>,
+}
+
+async fn list_products(Context(context): Context<'_, RequestContext>) -> Response {
+    match context.products_storage.list().await {
+        Ok(items) => {
+            let response: Vec<ProductListItem> = items
+                .iter()
+                .map(|p| ProductListItem {
+                    id: p.id.value().to_string(),
+                    name: p.name.value().to_string(),
+                    calories_per_100g: p.calories_per_100g.value(),
+                    weight_grams: p.weight_grams.value(),
+                    price_per_kg: p.price_per_kg.value(),
+                    created_at: p.record_lifetime.created_at,
+                    updated_at: p.record_lifetime.updated_at,
+                    deleted_at: p.record_lifetime.deleted_at,
+                })
+                .collect();
+            Envelope::ok(response)
+        }
+        Err(error) => {
+            eprintln!("Failed to list products: {error}");
+            Envelope::internal_error(error.to_string())
+        }
+    }
+}
+
+async fn list_dishes(Context(context): Context<'_, RequestContext>) -> Response {
+    match context.dishes_storage.list().await {
+        Ok(items) => {
+            let response: Vec<DishListItem> = items
+                .iter()
+                .map(|d| DishListItem {
+                    id: d.id.value().to_string(),
+                    name: d.name.value().to_string(),
+                    kind: d.kind.value().to_string(),
+                    output_grams: d.output_grams.value(),
+                    image: d.image.as_ref().map(|img| img.value().to_string()),
+                    created_at: d.record_lifetime.created_at,
+                    updated_at: d.record_lifetime.updated_at,
+                    deleted_at: d.record_lifetime.deleted_at,
+                })
+                .collect();
+            Envelope::ok(response)
+        }
+        Err(error) => {
+            eprintln!("Failed to list dishes: {error}");
+            Envelope::internal_error(error.to_string())
+        }
+    }
+}
+
+async fn list_recipes(Context(context): Context<'_, RequestContext>) -> Response {
+    match context.recipes_storage.list().await {
+        Ok(items) => {
+            let response: Vec<RecipeListItem> = items
+                .iter()
+                .map(|r| RecipeListItem {
+                    id: r.id.value().to_string(),
+                    dish_id: r.dish_id.value().to_string(),
+                    cooking_time_min: r.cooking_time_min.value(),
+                    technology: r.technology.value().to_string(),
+                    created_at: r.record_lifetime.created_at,
+                    updated_at: r.record_lifetime.updated_at,
+                    deleted_at: r.record_lifetime.deleted_at,
+                })
+                .collect();
+            Envelope::ok(response)
+        }
+        Err(error) => {
+            eprintln!("Failed to list recipes: {error}");
+            Envelope::internal_error(error.to_string())
+        }
+    }
+}
+
+async fn list_cookings(Context(context): Context<'_, RequestContext>) -> Response {
+    match context.cookings_storage.list().await {
+        Ok(items) => {
+            let response: Vec<CookingListItem> = items
+                .iter()
+                .map(|c| CookingListItem {
+                    id: c.id.value().to_string(),
+                    dish_id: c.dish_id.value().to_string(),
+                    portions: c.portions.value(),
+                    cooked_at: crate::utils::fmt(c.cooked_at),
+                    created_at: c.record_lifetime.created_at,
+                    deleted_at: c.record_lifetime.deleted_at,
+                })
+                .collect();
+            Envelope::ok(response)
+        }
+        Err(error) => {
+            eprintln!("Failed to list cookings: {error}");
+            Envelope::internal_error(error.to_string())
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct RequestContext {
     pub cookings_storage: Arc<CookingsSqliteStorage>,
@@ -148,7 +321,7 @@ impl RequestContext {
 fn create_products_routes(context: RequestContext) -> Ohkami {
     Ohkami::new((
         Context::new(context),
-        "/".POST(add_product),
+        "/".GET(list_products).POST(add_product),
         "/:id"
             .GET(get_product)
             .PUT(update_product)
@@ -159,7 +332,7 @@ fn create_products_routes(context: RequestContext) -> Ohkami {
 fn create_dishes_routes(context: RequestContext) -> Ohkami {
     Ohkami::new((
         Context::new(context),
-        "/".POST(add_dish),
+        "/".GET(list_dishes).POST(add_dish),
         "/:id"
             .GET(get_dish)
             .PUT(update_dish)
@@ -170,7 +343,7 @@ fn create_dishes_routes(context: RequestContext) -> Ohkami {
 fn create_cookings_routes(context: RequestContext) -> Ohkami {
     Ohkami::new((
         Context::new(context),
-        "/".POST(add_cooking),
+        "/".GET(list_cookings).POST(add_cooking),
         "/:id"
             .GET(get_cooking)
             .PUT(update_cooking)
@@ -181,7 +354,7 @@ fn create_cookings_routes(context: RequestContext) -> Ohkami {
 fn create_recipes_routes(context: RequestContext) -> Ohkami {
     Ohkami::new((
         Context::new(context),
-        "/".POST(add_recipe),
+        "/".GET(list_recipes).POST(add_recipe),
         "/:id"
             .GET(get_recipe)
             .PUT(update_recipe)

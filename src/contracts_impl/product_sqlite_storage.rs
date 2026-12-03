@@ -132,6 +132,54 @@ impl ProductsStorage for ProductsSqliteStorage {
         Ok(result)
     }
 
+    async fn list(&self) -> StorageResult<Vec<Product>> {
+        const QUERY: &str = "
+            SELECT id, name, calories_per_100g, weight_grams, price_per_kg,
+                   created_at, updated_at, deleted_at
+            FROM products
+            WHERE deleted_at IS NULL
+            ORDER BY created_at DESC
+        ";
+
+        let result = self
+            .connection
+            .conn(move |connection| {
+                let mut statement = connection.prepare(QUERY)?;
+                let rows = statement.query_map([], |row| {
+                    let id: EntityId = row.get(0)?;
+                    let name: Name = row.get(1)?;
+                    let calories_per_100g: NonNegativeFloat = row.get(2)?;
+                    let weight_grams: NonNegativeFloat = row.get(3)?;
+                    let price_per_kg: NonNegativeFloat = row.get(4)?;
+                    let record_lifetime: RecordLifetime = parse_record_lifetime(row, 5, 6, 7)?;
+
+                    Ok(Product {
+                        id,
+                        name,
+                        calories_per_100g,
+                        weight_grams,
+                        price_per_kg,
+                        record_lifetime,
+                    })
+                })?;
+
+                let mut items = Vec::new();
+                for row in rows {
+                    items.push(row?);
+                }
+                Ok(items)
+            })
+            .await
+            .map_err(|err| match err {
+                async_sqlite::Error::Rusqlite(rusqlite::Error::FromSqlConversionFailure(..)) => {
+                    DatabaseError::EntryMappingError
+                }
+                _ => DatabaseError::ConnectionError,
+            })?;
+
+        Ok(result)
+    }
+
     async fn remove(&self, uuid: Uuid) -> StorageResult<()> {
         const QUERY: &str = "DELETE FROM products WHERE id = ?1";
 

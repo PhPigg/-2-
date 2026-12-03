@@ -129,6 +129,52 @@ impl RecipesStorage for RecipesSqliteStorage {
         Ok(result)
     }
 
+    async fn list(&self) -> StorageResult<Vec<Recipe>> {
+        const QUERY: &str = "
+            SELECT id, dish_id, cooking_time_min, technology,
+                   created_at, updated_at, deleted_at
+            FROM recipes
+            WHERE deleted_at IS NULL
+            ORDER BY created_at DESC
+        ";
+
+        let result = self
+            .connection
+            .conn(move |connection| {
+                let mut statement = connection.prepare(QUERY)?;
+                let rows = statement.query_map([], |row| {
+                    let id: EntityId = row.get(0)?;
+                    let dish_id: EntityId = row.get(1)?;
+                    let cooking_time_min: PositiveInt = row.get(2)?;
+                    let technology: Name = row.get(3)?;
+                    let record_lifetime: RecordLifetime = parse_record_lifetime(row, 4, 5, 6)?;
+
+                    Ok(Recipe {
+                        id,
+                        dish_id,
+                        cooking_time_min,
+                        technology,
+                        record_lifetime,
+                    })
+                })?;
+
+                let mut items = Vec::new();
+                for row in rows {
+                    items.push(row?);
+                }
+                Ok(items)
+            })
+            .await
+            .map_err(|err| match err {
+                async_sqlite::Error::Rusqlite(rusqlite::Error::FromSqlConversionFailure(..)) => {
+                    DatabaseError::EntryMappingError
+                }
+                _ => DatabaseError::ConnectionError,
+            })?;
+
+        Ok(result)
+    }
+
     async fn remove(&self, uuid: Uuid) -> StorageResult<()> {
         const QUERY: &str = "DELETE FROM recipes WHERE id = ?1";
 

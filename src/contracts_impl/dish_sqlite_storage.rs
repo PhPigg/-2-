@@ -135,6 +135,53 @@ impl DishesStorage for DishesSqliteStorage {
         Ok(result)
     }
 
+    async fn list(&self) -> StorageResult<Vec<Dish>> {
+        const QUERY: &str = "
+            SELECT id, name, kind, output_grams, image, created_at, updated_at, deleted_at
+            FROM dishes
+            WHERE deleted_at IS NULL
+            ORDER BY created_at DESC
+        ";
+
+        let result = self
+            .connection
+            .conn(move |connection| {
+                let mut statement = connection.prepare(QUERY)?;
+                let rows = statement.query_map([], |row| {
+                    let id: EntityId = row.get(0)?;
+                    let name: Name = row.get(1)?;
+                    let kind: Name = row.get(2)?;
+                    let output_grams: NonNegativeFloat = row.get(3)?;
+                    let image: Option<Name> = row.get(4)?;
+                    let record_lifetime: RecordLifetime = parse_record_lifetime(row, 5, 6, 7)?;
+
+                    Ok(Dish {
+                        id,
+                        name,
+                        kind,
+                        output_grams,
+                        image,
+                        record_lifetime,
+                    })
+                })?;
+
+                let mut items = Vec::new();
+                for row in rows {
+                    items.push(row?);
+                }
+                Ok(items)
+            })
+            .await
+            .map_err(|err| match err {
+                async_sqlite::Error::Rusqlite(rusqlite::Error::FromSqlConversionFailure(..)) => {
+                    DatabaseError::EntryMappingError
+                }
+                _ => DatabaseError::ConnectionError,
+            })?;
+
+        Ok(result)
+    }
+
     async fn remove(&self, uuid: Uuid) -> StorageResult<()> {
         const QUERY: &str = "DELETE FROM dishes WHERE id = ?1";
 
