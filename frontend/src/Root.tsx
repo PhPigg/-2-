@@ -9,7 +9,7 @@ export default function Root(props: RouteSectionProps): JSX.Element {
   return (
     <section class={styles.appContainer}>
       <header class={styles.header}>
-        Общепит
+        Бистро
       </header>
       <aside class={`${styles.aside} ${navbarStyles.navigationBar}`}>
         <div>
